@@ -1,0 +1,318 @@
+"""Routes for students, hall officers, the public, and demo sign in."""
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy.orm import Session
+
+from ..engine.simulate import FIN_LABELS, region_label
+from . import services as svc
+from . import views
+from .auth import Identity, issue, require
+from .db import get_db
+from .orm import (
+    ApplicantRow, AppealRow, AuditTaskRow, BedRow, DiscretionRow, HallRow, OfferRow, OutcomeRow, PolicyRow, WaitlistRow,
+)
+
+# ================================================================ auth
+
+auth = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+class DemoLogin(BaseModel):
+    role: str
+    subject: Optional[str] = None
+
+
+@auth.post("/demo")
+def demo_login(req: DemoLogin, db: Session = Depends(get_db)):
+    if req.role == "admin":
+        return {"token": issue("admin", req.subject or "student.affairs"), "role": "admin", "subject": req.subject or "student.affairs"}
+    if req.role == "student":
+        a = db.execute(select(ApplicantRow).where(or_(ApplicantRow.matric == req.subject, ApplicantRow.id == req.subject))).scalar_one_or_none()
+        if not a:
+            raise HTTPException(404, "No applicant with that matric number")
+        return {"token": issue("student", a.id), "role": "student", "subject": a.id, "name": a.name}
+    if req.role == "hall":
+        h = db.get(HallRow, req.subject or "")
+        if not h:
+            raise HTTPException(404, "Choose a hall")
+        return {"token": issue("hall", h.id), "role": "hall", "subject": h.id, "name": h.name}
+    raise HTTPException(400, "Role must be admin, student or hall")
+
+
+@auth.get("/demo-identities")
+def demo_identities(db: Session = Depends(get_db)):
+    """A handful of students in different situations, so each path can be tried."""
+    run = svc.executed_run(db)
+    picks: list[dict] = []
+
+    def add(label: str, a: Optional[ApplicantRow]):
+        if a and all(p["matric"] != a.matric for p in picks):
+            picks.append({"label": label, "matric": a.matric, "name": a.name, "department": a.department, "level": a.level})
+
+    if run:
+        for status, label in (("offered", "Has an open offer"), ("accepted", "Accepted, not yet arrived"),
+                              ("checked_in", "Checked in"), ("released", "Released a bed")):
+            o = db.execute(select(OfferRow).where(OfferRow.status == status).order_by(OfferRow.id).limit(1)).scalar_one_or_none()
+            if o:
+                add(label, db.get(ApplicantRow, o.applicant_id))
+        w = db.execute(select(WaitlistRow).where(WaitlistRow.status == "waiting").order_by(WaitlistRow.position).limit(1)).scalar_one_or_none()
+        if w:
+            add("Near the top of a waitlist", db.get(ApplicantRow, w.applicant_id))
+        o = db.execute(select(OutcomeRow).where(OutcomeRow.run_id == run.id, OutcomeRow.status == "ineligible").limit(1)).scalar_one_or_none()
+        if o:
+            add("Did not pass a gate", db.get(ApplicantRow, o.applicant_id))
+    else:
+        for label, cond in (("Final year, outside Lagos", (ApplicantRow.final_year.is_(True), ApplicantRow.region_band == 1.0)),
+                            ("New entrant, Lagos near", (ApplicantRow.new_entrant.is_(True), ApplicantRow.region_band == 0.1)),
+                            ("Medical pool member", (cast(ApplicantRow.pools, String).like('%medical%'),)),
+                            ("College of Medicine", (ApplicantRow.campus == "cmul",))):
+            add(label, db.execute(select(ApplicantRow).where(*cond).order_by(ApplicantRow.id).limit(1)).scalar_one_or_none())
+    halls = [{"id": h.id, "name": h.name} for h in db.execute(select(HallRow).order_by(HallRow.id)).scalars()]
+    return {"students": picks, "halls": halls}
+
+
+# ================================================================ student
+
+student = APIRouter(prefix="/api/student", tags=["student"])
+as_student = require("student")
+
+
+def _me(db: Session, ident: Identity) -> ApplicantRow:
+    a = db.get(ApplicantRow, ident.subject)
+    if not a:
+        raise HTTPException(404, "Applicant record not found")
+    return a
+
+
+@student.get("/me")
+def me(db: Session = Depends(get_db), ident: Identity = Depends(as_student)):
+    a = _me(db, ident)
+    hn = views.hall_names(db)
+    run = svc.current_run(db)
+    executed = run if run and run.status == "executed" else None
+    outcome = None
+    if executed:
+        row = db.execute(select(OutcomeRow).where(OutcomeRow.run_id == executed.id, OutcomeRow.applicant_id == a.id)).scalar_one_or_none()
+        if row:
+            outcome = views.explanation_view(row.explanation, hn)
+    offers = db.execute(select(OfferRow).where(OfferRow.applicant_id == a.id).order_by(OfferRow.id.desc())).scalars().all()
+    wl = db.execute(select(WaitlistRow).where(WaitlistRow.applicant_id == a.id)).scalar_one_or_none()
+    ahead = None
+    if wl and wl.status == "waiting":
+        ahead = db.execute(select(func.count()).select_from(WaitlistRow).where(
+            WaitlistRow.segment == wl.segment, WaitlistRow.status == "waiting", WaitlistRow.position < wl.position)).scalar()
+    appeals = db.execute(select(AppealRow).where(AppealRow.applicant_id == a.id).order_by(AppealRow.id.desc())).scalars().all()
+    eligible_halls = [{"id": h.id, "name": h.name, "price": h.price} for h in sorted(hn.values(), key=lambda h: h.id)
+                      if h.gender == a.gender and h.campus == a.campus]
+    return {
+        "now": svc.now(db),
+        "profile": {
+            "draw_id": a.id, "matric": a.matric, "name": a.name, "faculty": a.faculty, "department": a.department,
+            "level": a.level, "gender": a.gender, "campus": a.campus, "new_entrant": a.new_entrant, "final_year": a.final_year,
+        },
+        "records": [
+            {"field": "merit", "label": "Admission aggregate" if a.new_entrant else "CGPA", "value": a.merit_raw},
+            {"field": "home", "label": "Home LGA or state", "value": a.home, "band": region_label(a.region_band)},
+            {"field": "financial", "label": "Financial need signal", "value": FIN_LABELS.get(a.financial_tier, str(a.financial_tier))},
+            {"field": "registration", "label": "Course registration", "value": "Complete" if a.registered else "Not complete"},
+            {"field": "pools", "label": "Verified reserved pools", "value": ", ".join(a.pools) if a.pools else "None"},
+        ],
+        "application": {
+            "applied": a.applied, "hall_prefs": a.hall_prefs, "accept_any_hall": a.accept_any_hall,
+            "open": run is None,
+        },
+        "eligible_halls": eligible_halls,
+        "run": {"status": run.status, "seed_commitment": run.seed_commitment,
+                "final_seed": run.manifest["final_seed"] if run.manifest else None} if run else None,
+        "outcome": outcome,
+        "waitlist": {"segment": wl.segment, "position": wl.position, "status": wl.status, "ahead": ahead} if wl else None,
+        "offers": [views.offer_view(db, o, hn, with_tag=True) for o in offers],
+        "appeals": [{"id": x.id, "field": x.field, "message": x.message, "status": x.status, "response": x.response,
+                     "created_at": x.created_at, "due_at": x.due_at} for x in appeals],
+    }
+
+
+class ApplicationUpdate(BaseModel):
+    hall_prefs: list[str] = Field(min_length=1, max_length=6)
+    accept_any_hall: bool = True
+    consent: bool
+
+
+@student.put("/application")
+def update_application(req: ApplicationUpdate, db: Session = Depends(get_db), ident: Identity = Depends(as_student)):
+    if svc.current_run(db):
+        raise HTTPException(409, "Applications closed when the policy was frozen")
+    if not req.consent:
+        raise HTTPException(400, "Accept the residency terms and data use to apply")
+    a = _me(db, ident)
+    valid = {h.id for h in db.execute(select(HallRow).where(HallRow.gender == a.gender, HallRow.campus == a.campus)).scalars()}
+    if any(h not in valid for h in req.hall_prefs) or len(set(req.hall_prefs)) != len(req.hall_prefs):
+        raise HTTPException(400, "Rank each hall once, choosing only halls open to you")
+    a.hall_prefs = req.hall_prefs
+    a.accept_any_hall = req.accept_any_hall
+    a.applied = True
+    a.consented = True
+    svc.log(db, ident.actor, "application_saved", {"hall_prefs": req.hall_prefs})
+    db.commit()
+    return {"ok": True}
+
+
+def _my_offer(db: Session, ident: Identity, offer_id: int) -> OfferRow:
+    o = db.get(OfferRow, offer_id)
+    if not o or o.applicant_id != ident.subject:
+        raise HTTPException(404, "Offer not found")
+    return o
+
+
+@student.post("/offers/{offer_id}/{action}")
+def offer_action(offer_id: int, action: str, db: Session = Depends(get_db), ident: Identity = Depends(as_student)):
+    o = _my_offer(db, ident, offer_id)
+    fn = {"accept": svc.accept_offer, "decline": svc.decline_offer, "release": svc.release_offer}.get(action)
+    if not fn:
+        raise HTTPException(404, "Unknown action")
+    try:
+        fn(db, o, ident.actor)
+    except svc.ServiceError as e:
+        raise HTTPException(e.status, str(e))
+    db.commit()
+    return views.offer_view(db, o, with_tag=True)
+
+
+class AppealRequest(BaseModel):
+    field: str
+    message: str = Field(min_length=10, max_length=2000)
+
+
+@student.post("/appeals")
+def appeal(req: AppealRequest, db: Session = Depends(get_db), ident: Identity = Depends(as_student)):
+    if req.field not in ("merit", "home", "financial", "registration", "pools", "other"):
+        raise HTTPException(400, "Choose which record is wrong")
+    t = svc.now(db)
+    ap = AppealRow(applicant_id=ident.subject, field=req.field, message=req.message, status="open", created_at=t, due_at=t + timedelta(days=5))
+    db.add(ap)
+    svc.log(db, ident.actor, "appeal_filed", {"field": req.field})
+    db.commit()
+    return {"ok": True, "due_at": ap.due_at}
+
+
+# ================================================================ hall desk
+
+hall = APIRouter(prefix="/api/hall", tags=["hall"])
+as_hall = require("hall")
+
+
+@hall.get("/me")
+def hall_me(db: Session = Depends(get_db), ident: Identity = Depends(as_hall)):
+    h = db.get(HallRow, ident.subject)
+    counts = dict(db.execute(select(OfferRow.status, func.count()).where(OfferRow.hall_id == h.id).group_by(OfferRow.status)).all())
+    pending = db.execute(select(func.count()).select_from(AuditTaskRow).where(AuditTaskRow.hall_id == h.id, AuditTaskRow.status == "pending")).scalar()
+    return {"id": h.id, "name": h.name, "capacity": h.capacity, "gender": h.gender, "campus": h.campus,
+            "counts": counts, "pending_audits": pending, "now": svc.now(db)}
+
+
+@hall.get("/arrivals")
+def arrivals(q: str = "", db: Session = Depends(get_db), ident: Identity = Depends(as_hall)):
+    stmt = (select(OfferRow).join(ApplicantRow, ApplicantRow.id == OfferRow.applicant_id)
+            .where(OfferRow.hall_id == ident.subject, OfferRow.status.in_(("accepted", "checked_in"))))
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(ApplicantRow.matric.like(like), ApplicantRow.name.like(like)))
+    else:
+        stmt = stmt.where(OfferRow.status == "accepted")
+    rows = db.execute(stmt.order_by(OfferRow.accepted_at.desc()).limit(25)).scalars().all()
+    hn = views.hall_names(db)
+    return [views.offer_view(db, o, hn, with_person=True) for o in rows]
+
+
+class CheckIn(BaseModel):
+    offer_id: int
+    tag_code: str
+
+
+@hall.post("/checkin")
+def checkin(req: CheckIn, db: Session = Depends(get_db), ident: Identity = Depends(as_hall)):
+    o = db.get(OfferRow, req.offer_id)
+    if not o or o.hall_id != ident.subject:
+        raise HTTPException(404, "No accepted bed for this student in this hall")
+    try:
+        svc.check_in(db, o, req.tag_code, ident.actor)
+    except svc.ServiceError as e:
+        db.commit()   # keep the failed attempt in the log
+        raise HTTPException(e.status, str(e))
+    db.commit()
+    return views.offer_view(db, o, with_person=True)
+
+
+@hall.get("/audits")
+def hall_audits(db: Session = Depends(get_db), ident: Identity = Depends(as_hall)):
+    rows = db.execute(select(AuditTaskRow).where(AuditTaskRow.hall_id == ident.subject)
+                      .order_by(AuditTaskRow.status.desc(), AuditTaskRow.id).limit(200)).scalars().all()
+    out = []
+    for t in rows:
+        o = db.get(OfferRow, t.offer_id)
+        a = db.get(ApplicantRow, o.applicant_id)
+        bed = db.get(BedRow, o.bed_id)
+        out.append({"id": t.id, "round": t.round, "status": t.status, "finding": t.finding, "note": t.note,
+                    "bed": bed.label, "room": f"{bed.block}{bed.room}", "name": a.name, "matric": a.matric})
+    return out
+
+
+class AuditFinding(BaseModel):
+    finding: str
+    note: str = ""
+
+
+@hall.post("/audits/{task_id}")
+def record(task_id: int, req: AuditFinding, db: Session = Depends(get_db), ident: Identity = Depends(as_hall)):
+    t = db.get(AuditTaskRow, task_id)
+    if not t or t.hall_id != ident.subject:
+        raise HTTPException(404, "Audit task not found")
+    try:
+        svc.record_audit(db, t, req.finding, req.note, ident.actor)
+    except svc.ServiceError as e:
+        raise HTTPException(e.status, str(e))
+    db.commit()
+    return {"ok": True}
+
+
+# ================================================================ public transparency
+
+public = APIRouter(prefix="/api/public", tags=["public"])
+
+
+@public.get("/summary")
+def summary(db: Session = Depends(get_db)):
+    run = svc.current_run(db)
+    hn = views.hall_names(db)
+    halls = [{"id": h.id, "name": h.name, "gender": h.gender, "campus": h.campus, "capacity": h.capacity, "price": h.price}
+             for h in sorted(hn.values(), key=lambda h: h.id)]
+    applicants = db.execute(select(func.count()).select_from(ApplicantRow).where(ApplicantRow.applied.is_(True))).scalar()
+    if not run:
+        return {"stage": "applications_open", "halls": halls, "applicants": applicants}
+    pol = db.get(PolicyRow, run.policy_id)
+    out = {
+        "stage": "policy_frozen" if run.status == "committed" else "allocated",
+        "halls": halls,
+        "applicants": applicants,
+        "policy": {"name": pol.name, "hash": pol.hash, "body": pol.body},
+        "seed_commitment": run.seed_commitment,
+        "committed_at": run.committed_at,
+    }
+    if run.status == "executed":
+        cats = dict(db.execute(select(DiscretionRow.category, func.count()).group_by(DiscretionRow.category)).all())
+        out.update({
+            "executed_at": run.executed_at,
+            "manifest": run.manifest,
+            "cohorts": run.report["cohorts"],
+            "pools": run.report["pools"],
+            "aggregates": views.outcome_aggregates(db, run),
+            "occupancy": views.offer_counts(db),
+            "discretion_by_category": cats,
+        })
+    return out
