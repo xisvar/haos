@@ -63,6 +63,10 @@ To serve everything from one process, run `npm run build` in `frontend` and open
 
 On Windows you can run `scripts\run.ps1`; on macOS or Linux, `scripts/run.sh`. Each builds the frontend, seeds the database if it does not exist, and starts the server on port 8000.
 
+## Browser demo
+
+`npm run build:demo` in `frontend` produces `frontend/dist-demo/index.html`: one self contained file with the engine and a stand in for the API (`frontend/src/demo`) running in the browser on the same synthetic data. It needs no server, so it can be shared as a static page. State lives in memory and resets on reload; auditor file downloads are only in the full app.
+
 ## A five minute walkthrough
 
 1. Open `/admin`, sign in, and go to **Policy simulator**. Compare *Current ballot*, *HAOS balanced* and *Merit first*. Switch the breakdown between home region, financial need and merit quintile.

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, int, when } from "../../api";
+import { DEMO, api, int, when } from "../../api";
 import { ErrorNote, Hash, Loading, PageHead, useAction, useLoad } from "../../components/ui";
 
 function cohortLabel(c: string) {
@@ -65,7 +65,7 @@ export default function Allocation() {
           <div className="panel stack">
             <div className="spread">
               <h2>{r.policy_name}: {int(r.manifest.allocated)} beds allocated</h2>
-              <button onClick={download}>Download auditor files</button>
+              {!DEMO && <button onClick={download}>Download auditor files</button>}
             </div>
             <dl className="kv">
               <dt>Applicants</dt><dd>{int(r.manifest.applicants)}</dd>

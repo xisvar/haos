@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, MemoryRouter, Navigate, Route, Routes } from "react-router-dom";
+import { DEMO } from "./api";
 import "./styles.css";
 import Home from "./pages/Home";
 import AdminShell from "./pages/admin/AdminShell";
@@ -13,9 +14,12 @@ import Student from "./pages/Student";
 import HallDesk from "./pages/HallDesk";
 import Transparency from "./pages/Transparency";
 
+// The static demo cannot use real URL paths, so it routes in memory.
+const Router = DEMO ? MemoryRouter : BrowserRouter;
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <BrowserRouter>
+    <Router>
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/admin" element={<AdminShell />}>
@@ -30,6 +34,6 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <Route path="/public" element={<Transparency />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+    </Router>
   </React.StrictMode>
 );

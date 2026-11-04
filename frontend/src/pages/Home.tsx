@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { api, int } from "../api";
+import { DEMO, api, int } from "../api";
 import { useLoad } from "../components/ui";
 
 export default function Home() {
@@ -41,7 +41,10 @@ export default function Home() {
           <li>Offers lapse after seven days. Beds are bound to the student at arrival and checked by sampled audits. Released, lapsed and revoked beds go straight to the waitlist.</li>
         </ol>
       </div>
-      <p className="small muted section">This build runs on synthetic data shaped like a UNILAG session. Hall names, capacities and prices are illustrative.</p>
+      <p className="small muted section">
+        This build runs on synthetic data shaped like a UNILAG session. Hall names, capacities and prices are illustrative.
+        {DEMO && " This preview runs entirely in your browser: the engine and the API run on this page, and reloading starts a fresh session."}
+      </p>
     </div>
   );
 }

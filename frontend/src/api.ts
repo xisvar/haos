@@ -15,7 +15,19 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
+export const DEMO = import.meta.env.VITE_DEMO === "1";
+
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; role?: Role } = {}): Promise<T> {
+  if (DEMO) {
+    const { handle, HttpError } = await import("./demo/server");
+    try {
+      const method = opts.method ?? (opts.body !== undefined ? "POST" : "GET");
+      return JSON.parse(JSON.stringify(await handle(method, path, opts.body ?? {}, opts.role ? getToken(opts.role) : null))) as T;
+    } catch (e: any) {
+      if (e instanceof HttpError) throw new ApiError(e.status, e.message);
+      throw e;
+    }
+  }
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (opts.role) {
