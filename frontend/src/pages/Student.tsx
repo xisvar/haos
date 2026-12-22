@@ -131,8 +131,8 @@ function Explanation({ me }: { me: any }) {
         </li>
         {eligible && (
           <>
-            <li><b>Need.</b> Term address: {o.location_label}. Financial need: {o.finance_label?.replace(" financial need", "").toLowerCase()}{o.welfare ? ", with a welfare case confirmed by the welfare unit" : ""}. Under the frozen policy that gives you <b>{o.entries} {o.entries === 1 ? "entry" : "entries"}</b> in the draw.</li>
-            <li><b>Draw.</b> One weighted draw put the {int(o.segment_eligible)} eligible applicants in {o.segment_label?.toLowerCase()} in order for {int(o.segment_beds)} beds. More entries give better odds, never a guarantee. You came {int(o.draw_position)} in that order.</li>
+            <li><b>Need.</b> Term address: {o.location_label}. Financial need: {o.finance_label?.replace(" financial need", "").toLowerCase()}{o.welfare ? ", with a welfare case confirmed by the welfare unit" : ""}. Under the frozen policy that gives you <span className="stub">{o.entries}</span> {o.entries === 1 ? "entry" : "entries"} in the draw.</li>
+            <li><b>Draw.</b> One weighted draw put the {int(o.segment_eligible)} eligible applicants in {o.segment_label?.toLowerCase()} in order for {int(o.segment_beds)} beds. More entries give better odds, never a guarantee. You came <span className="stub">{int(o.draw_position)}</span> in that order.</li>
             <li><b>Result.</b> {o.status === "allocated" ? `You received a bed through the ${o.route_label?.toLowerCase()}.` : o.status === "squatter" ? "You were next in line after the beds ran out, so you received a registered squatter place. When a bed frees up, it goes to the first squatter in line." : "You were not reached for a bed or a squatter place this time."}</li>
           </>
         )}

@@ -26,7 +26,7 @@ function Arrivals({ reloadHall }: { reloadHall: () => void }) {
   return (
     <div className="panel stack">
       <h2>Arrivals</h2>
-      <p className="small muted">Check the student's face against their ID card, then type the six letter code from the bed tag on their phone. The bed is bound to them from that moment.</p>
+      <p className="small muted">Check the student’s face against their ID card, then type the six letter code from the bed tag on their phone. The bed is bound to them from that moment.</p>
       <input placeholder="Search by name or matric number" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search arrivals" />
       <ErrorNote error={list.error} />
       {!list.data ? <Loading /> : list.data.length === 0 ? <p className="muted">{q ? "No accepted bed in this hall for that search." : "Nobody is waiting to check in."}</p> : (

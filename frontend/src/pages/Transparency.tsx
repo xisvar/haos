@@ -43,7 +43,7 @@ function Checker({ finalSeed }: { finalSeed: string }) {
       <label className="field">Draw ID (shown in the student portal)<input value={id} onChange={(e) => setId(e.target.value)} placeholder="A000123" /></label>
       <div><button type="submit">Compute ticket</button></div>
       {out && <div className="hash">Ticket: {out}</div>}
-      <p className="small muted">Computed in your browser from the published final seed. It should match the ticket in the student's explanation. The draw key is ln(u) divided by the student's entries, where u is the first 13 hex digits of the ticket read as a fraction.</p>
+      <p className="small muted">Computed in your browser from the published final seed. It should match the ticket in the student’s explanation. The draw key is ln(u) divided by the student’s entries, where u is the first 13 hex digits of the ticket read as a fraction.</p>
     </form>
   );
 }
@@ -70,12 +70,12 @@ export default function Transparency() {
             )}
             {data.stage === "allocated" && (
               <>
-                <div className="grid g4">
-                  <div className="panel"><Figure value={int(data.manifest.applicants)} label="applicants" /></div>
-                  <div className="panel"><Figure value={int(data.manifest.eligible)} label="passed eligibility" /></div>
-                  <div className="panel"><Figure value={int(data.manifest.allocated)} label="beds allocated" /></div>
-                  <div className="panel"><Figure value={int(data.manifest.squatters ?? 0)} label="squatter places" /></div>
-                  <div className="panel"><Figure value={int(data.occupancy.reoffers)} label="beds reoffered since" /></div>
+                <div className="panel figures">
+                  <Figure value={int(data.manifest.applicants)} label="applicants" />
+                  <Figure value={int(data.manifest.eligible)} label="passed eligibility" />
+                  <Figure value={int(data.manifest.allocated)} label="beds allocated" />
+                  <Figure value={int(data.manifest.squatters ?? 0)} label="squatter places" />
+                  <Figure value={int(data.occupancy.reoffers)} label="beds reoffered since" />
                 </div>
 
                 <div className="panel stack">

@@ -10,13 +10,13 @@ export default function Home() {
   return (
     <div className="home">
       <div className="brand" style={{ padding: 0, marginBottom: 28 }}><b>HAOS</b><span>Hostel Allocation and Occupancy System</span></div>
-      <h1>{int(beds)} beds for {int(applicants)} applicants.</h1>
+      <h1><span className="stub">{int(beds)}</span> beds for <span className="stub">{int(applicants)}</span> applicants.</h1>
       <p className="lede">
         No method changes that ratio. HAOS decides who gets the beds in a way every student can check,
         and makes sure the student allocated a bed is the one sleeping in it.
       </p>
       <div className="ratio" role="img" aria-label={`${int(beds)} beds against ${int(applicants)} applicants`}>
-        <i style={{ flex: beds, background: "var(--lagoon)" }} />
+        <i style={{ flex: beds, background: "var(--bar)" }} />
         <i style={{ flex: without, background: "var(--line)" }} />
       </div>
       <div className="spread small muted">
@@ -24,12 +24,14 @@ export default function Home() {
         <span>{int(without)} without one, whatever the policy</span>
       </div>
 
-      <div className="doors">
-        <Link className="door" to="/student"><b>Student portal</b><span>Apply, rank halls, see exactly how your result was decided, accept or release a bed.</span></Link>
-        <Link className="door" to="/admin"><b>Student Affairs console</b><span>Compare policies on real numbers, freeze a policy, run the allocation, manage offers, audits and cases.</span></Link>
-        <Link className="door" to="/hall"><b>Hall desk</b><span>Verify arrivals against the bed tag and record the weekly room audits the system assigns.</span></Link>
-        <Link className="door" to="/public"><b>Public record</b><span>The frozen policy, the seed commitment, the run manifest, outcomes by group, and a ticket checker.</span></Link>
-      </div>
+      <nav className="places" aria-label="Parts of HAOS">
+        <Link className="place main" to="/student"><b>Student portal</b><span>Apply, rank the halls you would accept, see exactly how your result was decided, and accept, release or appeal. Most visitors start here.</span></Link>
+        <div className="rest">
+          <Link className="place" to="/admin"><b>Student Affairs console</b><span>Compare policies on the same applicants, freeze one, run the allocation, and manage offers, audits and cases.</span></Link>
+          <Link className="place" to="/hall"><b>Hall desk</b><span>Check arrivals against the bed tag and record the room checks the system assigns.</span></Link>
+          <Link className="place" to="/public"><b>Public record</b><span>The frozen policy and grid, the seed commitment, the run manifest, outcomes by group and a ticket checker.</span></Link>
+        </div>
+      </nav>
 
       <div className="section">
         <h2>How a session runs</h2>
