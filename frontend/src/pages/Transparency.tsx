@@ -4,18 +4,34 @@ import { api, int, naira, pct, sha256Hex, when } from "../api";
 import { RateMatrix } from "../components/RateMatrix";
 import { ErrorNote, Figure, Hash, Loading, useLoad } from "../components/ui";
 
-const DIMS: [string, string][] = [["region", "Home region"], ["financial", "Financial need"], ["cohort", "Cohort"], ["gender", "Gender"], ["faculty", "Faculty"]];
+const DIMS: [string, string][] = [["location", "Where students live"], ["finance", "Financial need"], ["cohort", "Year group"], ["gender", "Gender"], ["faculty", "Faculty"]];
+const BANDS: [string, string][] = [["near", "Lagos, near Akoka"], ["middle", "Lagos, middle distance"], ["far", "Lagos, far from Akoka"], ["outside", "Outside Lagos"]];
+const LEVELS: [string, string][] = [["lower", "Lower need"], ["some", "Some need"], ["high", "High need"]];
+
+export function GridTable({ grid }: { grid: any }) {
+  return (
+    <div className="table-wrap"><table>
+      <thead><tr><th>Where the student lives during term</th>{LEVELS.map(([k, l]) => <th key={k} className="r">{l}</th>)}</tr></thead>
+      <tbody>{BANDS.map(([b, l]) => <tr key={b}><td>{l}</td>{LEVELS.map(([k]) => <td key={k} className="r">{grid.entries[b][k]}</td>)}</tr>)}</tbody>
+    </table></div>
+  );
+}
 
 function PolicyInWords({ body }: { body: any }) {
-  const w = body.weights;
-  const b = body.bands;
+  const g = body.gates;
+  const shares = Object.entries(body.cohorts?.shares ?? {});
   return (
-    <ul className="stack" style={{ paddingLeft: 20, margin: 0 }}>
-      <li>Priority inside each cohort is {pct(w.merit / (w.merit + w.need))} merit and {pct(w.need / (w.merit + w.need))} need. Need is {pct(w.need_region / (w.need_region + w.need_financial))} home region and {pct(w.need_financial / (w.need_region + w.need_financial))} financial signal.</li>
-      <li>{b.guaranteed_share === 1 ? "Every bed goes by priority." : b.guaranteed_share === 0 ? "Every bed goes by lottery among eligible applicants." : `${pct(b.guaranteed_share)} of each cohort's beds go by priority. The rest are drawn by lottery among applicants ranked down to ${b.lottery_depth ?? "any"} times the cohort's beds.`}</li>
-      {body.pools.filter((p: any) => p.enabled).map((p: any) => <li key={p.id}>{p.label}: up to {pct(p.share_of_beds, 1)} of beds, allocated first.</li>)}
-      <li>Offers lapse after {body.occupancy.offer_days} days. Accepted beds need a verified arrival within {body.occupancy.arrival_days} days. {pct(body.occupancy.audit_rate)} of occupied beds are audited each round.</li>
-    </ul>
+    <div className="stack">
+      <ul className="stack" style={{ paddingLeft: 20, margin: 0 }}>
+        <li>{g.min_cgpa == null ? "There is no academic threshold." : `Returning students need a CGPA of at least ${g.min_cgpa.toFixed(1)}.${g.freshers_exempt ? " New entrants count as meeting it." : ""}`} Course registration must be complete.</li>
+        <li>Each eligible student gets entries in one weighted draw from the grid below. More entries mean better odds, never a guarantee.{body.grid.welfare_extra_entries > 0 && ` A case confirmed by the welfare unit counts as high need and adds ${body.grid.welfare_extra_entries} ${body.grid.welfare_extra_entries === 1 ? "entry" : "entries"}.`}</li>
+        {body.reps.share_of_beds > 0 && <li>{pct(body.reps.share_of_beds, 1)} of beds go first to verified student representatives, in draw order. Reps who miss out stay in the general draw.</li>}
+        {shares.map(([k, v]: any) => <li key={k}>{pct(v)} of beds are drawn first among {k === "new" ? "new entrants" : "final year students"}.</li>)}
+        <li>{body.squatters.share_of_beds > 0 ? `The next students in the draw order receive registered squatter places, up to ${pct(body.squatters.share_of_beds)} of bed capacity, at a lower fee. A bed that frees up goes to the first squatter in line.` : "There are no squatter places."}</li>
+        <li>Offers lapse after {body.occupancy.offer_days} days. Accepted beds need a verified arrival within {body.occupancy.arrival_days} days. {pct(body.occupancy.audit_rate)} of occupied beds are audited each round.</li>
+      </ul>
+      <GridTable grid={body.grid} />
+    </div>
   );
 }
 
@@ -27,14 +43,14 @@ function Checker({ finalSeed }: { finalSeed: string }) {
       <label className="field">Draw ID (shown in the student portal)<input value={id} onChange={(e) => setId(e.target.value)} placeholder="A000123" /></label>
       <div><button type="submit">Compute ticket</button></div>
       {out && <div className="hash">Ticket: {out}</div>}
-      <p className="small muted">Computed in your browser from the published final seed. It should match the ticket in the student's explanation.</p>
+      <p className="small muted">Computed in your browser from the published final seed. It should match the ticket in the student's explanation. The draw key is ln(u) divided by the student's entries, where u is the first 13 hex digits of the ticket read as a fraction.</p>
     </form>
   );
 }
 
 export default function Transparency() {
   const { data, error } = useLoad(() => api("/api/public/summary"));
-  const [dim, setDim] = useState("region");
+  const [dim, setDim] = useState("location");
   return (
     <>
       <div className="topbar"><Link to="/" className="brand"><b>HAOS</b><span>Public record</span></Link></div>
@@ -58,6 +74,7 @@ export default function Transparency() {
                   <div className="panel"><Figure value={int(data.manifest.applicants)} label="applicants" /></div>
                   <div className="panel"><Figure value={int(data.manifest.eligible)} label="passed eligibility" /></div>
                   <div className="panel"><Figure value={int(data.manifest.allocated)} label="beds allocated" /></div>
+                  <div className="panel"><Figure value={int(data.manifest.squatters ?? 0)} label="squatter places" /></div>
                   <div className="panel"><Figure value={int(data.occupancy.reoffers)} label="beds reoffered since" /></div>
                 </div>
 
@@ -83,22 +100,15 @@ export default function Transparency() {
                     <h2>Who received beds</h2>
                     <div className="segmented">{DIMS.map(([k, l]) => <button key={k} className={dim === k ? "on" : ""} onClick={() => setDim(k)}>{l}</button>)}</div>
                   </div>
+                  <p className="small muted">Share of all applicants in each group who received a bed, including those below the academic threshold.</p>
                   <RateMatrix columns={["Allocation rate"]} rows={{ "Allocation rate": data.aggregates.breakdowns[dim] }} />
                 </div>
 
-                <div className="grid g2">
-                  <div className="panel stack">
-                    <h2>Occupancy</h2>
-                    <dl className="kv">
-                      {Object.entries(data.occupancy.by_status).map(([k, v]: any) => <div key={k} style={{ display: "contents" }}><dt>{k.replace("_", " ")}</dt><dd className="num">{int(v)}</dd></div>)}
-                    </dl>
-                  </div>
-                  <div className="panel stack">
-                    <h2>Discretion cases by category</h2>
-                    {Object.keys(data.discretion_by_category).length === 0 ? <p className="muted">None this session.</p> : (
-                      <dl className="kv">{Object.entries(data.discretion_by_category).map(([k, v]: any) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-                    )}
-                  </div>
+                <div className="panel stack">
+                  <h2>Occupancy</h2>
+                  <dl className="kv">
+                    {Object.entries(data.occupancy.by_status).map(([k, v]: any) => <div key={k} style={{ display: "contents" }}><dt>{k.replace("_", " ")}</dt><dd className="num">{int(v)}</dd></div>)}
+                  </dl>
                 </div>
               </>
             )}

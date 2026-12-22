@@ -35,10 +35,11 @@ export default function Home() {
         <h2>How a session runs</h2>
         <ol className="stack" style={{ paddingLeft: 20, maxWidth: "70ch" }}>
           <li>Student Affairs compares policies in the simulator and freezes one before applications close. Its hash and a commitment to a secret seed are published.</li>
-          <li>The engine applies eligibility gates, fills reserved pools, then splits beds by gender, campus and cohort.</li>
-          <li>Inside each cohort, the top of the priority list is guaranteed a bed and the next group enters a lottery anyone can recompute.</li>
-          <li>Students are matched to halls in priority order by their own ranked choices.</li>
-          <li>Offers lapse after seven days. Beds are bound to the student at arrival and checked by sampled audits. Released, lapsed and revoked beds go straight to the waitlist.</li>
+          <li>Returning students must meet the academic threshold. Merit plays no further part once a student is eligible.</li>
+          <li>Each eligible student gets entries in one weighted draw from a need grid: where they live during term against their financial need. A confirmed welfare case adds an entry.</li>
+          <li>Down the draw order, a small reps pool is filled first, then the general beds, then registered squatter places. Anyone can recompute their own place in the order.</li>
+          <li>Students are matched to halls in draw order by their own ranked choices.</li>
+          <li>Offers lapse after seven days. Beds are bound to the student at arrival and checked by sampled audits. Released, lapsed and revoked beds go to the first squatter in line, then down the waiting list.</li>
         </ol>
       </div>
       <p className="small muted section">

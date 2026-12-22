@@ -8,7 +8,7 @@ Set-Location "$Root\backend"
 if (-not (Test-Path .venv)) { python -m venv .venv }
 & .\.venv\Scripts\Activate.ps1
 pip install -q -r requirements.txt
-if (-not (Test-Path haos.db)) { python -m haos.seed }
+python -m haos.seed --if-needed
 if (-not $env:HAOS_SECRET) { $env:HAOS_SECRET = "haos-local-demo" }
 Write-Host "HAOS is running at http://localhost:8000"
 uvicorn haos.api.main:app --port 8000

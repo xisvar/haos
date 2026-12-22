@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { int, pct } from "../api";
 
-export type Rate = { group: string; applicants: number; allocated: number; rate: number };
+export type Rate = { group: string; applicants: number; allocated: number; squatters?: number; rate: number };
 
 /**
  * Allocation rate per group (rows) under each policy (columns).
@@ -28,7 +28,7 @@ export function RateMatrix({ columns, rows }: { columns: string[]; rows: Record<
               {columns.map((c) => {
                 const cell = rows[c]?.find((x) => x.group === g);
                 if (!cell) return <td key={c} className="cell muted">n/a</td>;
-                const text = `${c}: ${int(cell.allocated)} of ${int(cell.applicants)} eligible applicants allocated (${pct(cell.rate, 1)})`;
+                const text = `${c}: ${int(cell.allocated)} of ${int(cell.applicants)} applicants given a bed (${pct(cell.rate, 1)})${cell.squatters ? `, ${int(cell.squatters)} more given a squatter place` : ""}`;
                 return (
                   <td key={c} className="cell"
                       onMouseMove={(e) => setTip({ x: e.clientX + 14, y: e.clientY + 14, text })}

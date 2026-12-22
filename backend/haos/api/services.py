@@ -20,7 +20,6 @@ from .orm import (
     AuditTaskRow,
     BedRow,
     CaseRow,
-    DiscretionRow,
     HallRow,
     LogRow,
     OfferRow,
@@ -99,17 +98,13 @@ def verify_log(db: Session) -> dict:
 
 # ---------------------------------------------------------------- conversions
 
-def to_engine_applicant(r: ApplicantRow, extra_pools: Optional[set[str]] = None) -> Applicant:
-    pools = list(r.pools or [])
-    if extra_pools:
-        pools = sorted(set(pools) | extra_pools)
+def to_engine_applicant(r: ApplicantRow) -> Applicant:
     return Applicant(
         id=r.id, gender=r.gender, campus=r.campus, faculty=r.faculty, department=r.department,
-        level=r.level, new_entrant=r.new_entrant, final_year=r.final_year, merit_raw=r.merit_raw,
-        region_band=r.region_band, financial_tier=r.financial_tier, registered=r.registered,
+        level=r.level, new_entrant=r.new_entrant, final_year=r.final_year, location_band=r.location_band,
+        finance_level=r.finance_level, cgpa=r.cgpa, welfare=r.welfare, rep=r.rep, registered=r.registered,
         within_duration=r.within_duration, sanction_sessions_ago=r.sanction_sessions_ago,
-        excluded_hostel=r.excluded_hostel, standing_ok=r.standing_ok, pools=pools,
-        hall_prefs=list(r.hall_prefs or []), accept_any_hall=r.accept_any_hall,
+        excluded_hostel=r.excluded_hostel, hall_prefs=list(r.hall_prefs or []), accept_any_hall=r.accept_any_hall,
     )
 
 
@@ -118,9 +113,8 @@ def to_engine_hall(h: HallRow) -> Hall:
 
 
 def engine_inputs(db: Session) -> tuple[list[Applicant], list[Hall]]:
-    discretion = {d.applicant_id for d in db.execute(select(DiscretionRow)).scalars()}
     rows = db.execute(select(ApplicantRow).where(ApplicantRow.applied.is_(True)).order_by(ApplicantRow.id)).scalars()
-    apps = [to_engine_applicant(r, {"discretion"} if r.id in discretion else None) for r in rows]
+    apps = [to_engine_applicant(r) for r in rows]
     halls = [to_engine_hall(h) for h in db.execute(select(HallRow).order_by(HallRow.id)).scalars()]
     return apps, halls
 
@@ -216,11 +210,11 @@ def execute_run(db: Session, run_id: int, actor: str) -> RunRow:
     run.executed_at = t
     run.manifest = result.manifest
     run.report = {
-        "cohorts": [c.__dict__ for c in result.cohorts],
-        "pools": result.pools,
+        "segments": [s.__dict__ for s in result.segments],
         "halls": {h.id: sum(1 for x in result.hall_assignments.values() if x == h.id) for h in halls},
+        "squatters_by_hall": {h.id: sum(1 for x in result.squatter_assignments.values() if x == h.id) for h in halls},
     }
-    log(db, actor, "allocation_executed", {"run_id": run.id, **{k: result.manifest[k] for k in ("policy_hash", "input_hash", "seed_commitment", "revealed_seed", "outcome_hash", "allocated")}})
+    log(db, actor, "allocation_executed", {"run_id": run.id, **{k: result.manifest[k] for k in ("policy_hash", "input_hash", "seed_commitment", "revealed_seed", "outcome_hash", "allocated", "squatters")}})
     return run
 
 
@@ -300,7 +294,9 @@ def _end(db: Session, offer: OfferRow, status: str, reason: str) -> None:
 
 
 def reoffer(db: Session, freed: OfferRow, actor: str) -> Optional[OfferRow]:
-    """Offer the freed bed to the next waiting applicant of the same gender and campus."""
+    """Offer the freed bed to the next waiting applicant of the same gender and campus.
+
+    Squatters head the waiting list, so a freed bed goes to the first squatter in line."""
     hall = db.get(HallRow, freed.hall_id)
     seg = f"{hall.gender}/{hall.campus}"
     entry = db.execute(

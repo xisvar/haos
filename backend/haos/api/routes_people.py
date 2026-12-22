@@ -6,16 +6,16 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..engine.simulate import FIN_LABELS, region_label
+from ..engine.labels import FINANCE_LABELS, LOCATION_LABELS
 from . import services as svc
 from . import views
 from .auth import Identity, issue, require
 from .db import get_db
 from .orm import (
-    ApplicantRow, AppealRow, AuditTaskRow, BedRow, DiscretionRow, HallRow, OfferRow, OutcomeRow, PolicyRow, WaitlistRow,
+    ApplicantRow, AppealRow, AuditTaskRow, BedRow, HallRow, OfferRow, OutcomeRow, PolicyRow, WaitlistRow,
 )
 
 # ================================================================ auth
@@ -61,16 +61,20 @@ def demo_identities(db: Session = Depends(get_db)):
             o = db.execute(select(OfferRow).where(OfferRow.status == status).order_by(OfferRow.id).limit(1)).scalar_one_or_none()
             if o:
                 add(label, db.get(ApplicantRow, o.applicant_id))
-        w = db.execute(select(WaitlistRow).where(WaitlistRow.status == "waiting").order_by(WaitlistRow.position).limit(1)).scalar_one_or_none()
-        if w:
-            add("Near the top of a waitlist", db.get(ApplicantRow, w.applicant_id))
+        o = db.execute(select(OutcomeRow).where(OutcomeRow.run_id == run.id, OutcomeRow.status == "squatter").limit(1)).scalar_one_or_none()
+        if o:
+            add("Has a squatter place", db.get(ApplicantRow, o.applicant_id))
+        o = db.execute(select(OutcomeRow).where(OutcomeRow.run_id == run.id, OutcomeRow.status == "waitlisted").limit(1)).scalar_one_or_none()
+        if o:
+            add("On the waiting list", db.get(ApplicantRow, o.applicant_id))
         o = db.execute(select(OutcomeRow).where(OutcomeRow.run_id == run.id, OutcomeRow.status == "ineligible").limit(1)).scalar_one_or_none()
         if o:
             add("Did not pass a gate", db.get(ApplicantRow, o.applicant_id))
     else:
-        for label, cond in (("Final year, outside Lagos", (ApplicantRow.final_year.is_(True), ApplicantRow.region_band == 1.0)),
-                            ("New entrant, Lagos near", (ApplicantRow.new_entrant.is_(True), ApplicantRow.region_band == 0.1)),
-                            ("Medical pool member", (cast(ApplicantRow.pools, String).like('%medical%'),)),
+        for label, cond in (("Final year, outside Lagos, high need", (ApplicantRow.final_year.is_(True), ApplicantRow.location_band == "outside", ApplicantRow.finance_level == "high")),
+                            ("New entrant, near Akoka", (ApplicantRow.new_entrant.is_(True), ApplicantRow.location_band == "near")),
+                            ("Confirmed welfare case", (ApplicantRow.welfare.is_(True),)),
+                            ("Below the CGPA threshold", (ApplicantRow.new_entrant.is_(False), ApplicantRow.cgpa < 3.0)),
                             ("College of Medicine", (ApplicantRow.campus == "cmul",))):
             add(label, db.execute(select(ApplicantRow).where(*cond).order_by(ApplicantRow.id).limit(1)).scalar_one_or_none())
     halls = [{"id": h.id, "name": h.name} for h in db.execute(select(HallRow).order_by(HallRow.id)).scalars()]
@@ -117,11 +121,12 @@ def me(db: Session = Depends(get_db), ident: Identity = Depends(as_student)):
             "level": a.level, "gender": a.gender, "campus": a.campus, "new_entrant": a.new_entrant, "final_year": a.final_year,
         },
         "records": [
-            {"field": "merit", "label": "Admission aggregate" if a.new_entrant else "CGPA", "value": a.merit_raw},
-            {"field": "home", "label": "Home LGA or state", "value": a.home, "band": region_label(a.region_band)},
-            {"field": "financial", "label": "Financial need signal", "value": FIN_LABELS.get(a.financial_tier, str(a.financial_tier))},
+            {"field": "cgpa", "label": "CGPA", "value": "Not used in your first year" if a.new_entrant else a.cgpa},
+            {"field": "home", "label": "Term address (locked at registration)", "value": a.home, "band": LOCATION_LABELS.get(a.location_band)},
+            {"field": "financial", "label": "Financial need level", "value": FINANCE_LABELS.get(a.finance_level, a.finance_level)},
+            {"field": "welfare", "label": "Welfare case confirmed by the welfare unit", "value": "Yes" if a.welfare else "No"},
+            {"field": "rep", "label": "Verified student representative", "value": "Yes" if a.rep else "No"},
             {"field": "registration", "label": "Course registration", "value": "Complete" if a.registered else "Not complete"},
-            {"field": "pools", "label": "Verified reserved pools", "value": ", ".join(a.pools) if a.pools else "None"},
         ],
         "application": {
             "applied": a.applied, "hall_prefs": a.hall_prefs, "accept_any_hall": a.accept_any_hall,
@@ -191,7 +196,7 @@ class AppealRequest(BaseModel):
 
 @student.post("/appeals")
 def appeal(req: AppealRequest, db: Session = Depends(get_db), ident: Identity = Depends(as_student)):
-    if req.field not in ("merit", "home", "financial", "registration", "pools", "other"):
+    if req.field not in ("cgpa", "home", "financial", "welfare", "rep", "registration", "other"):
         raise HTTPException(400, "Choose which record is wrong")
     t = svc.now(db)
     ap = AppealRow(applicant_id=ident.subject, field=req.field, message=req.message, status="open", created_at=t, due_at=t + timedelta(days=5))
@@ -305,14 +310,11 @@ def summary(db: Session = Depends(get_db)):
         "committed_at": run.committed_at,
     }
     if run.status == "executed":
-        cats = dict(db.execute(select(DiscretionRow.category, func.count()).group_by(DiscretionRow.category)).all())
         out.update({
             "executed_at": run.executed_at,
             "manifest": run.manifest,
-            "cohorts": run.report["cohorts"],
-            "pools": run.report["pools"],
+            "segments": run.report["segments"],
             "aggregates": views.outcome_aggregates(db, run),
             "occupancy": views.offer_counts(db),
-            "discretion_by_category": cats,
         })
     return out

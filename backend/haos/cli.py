@@ -4,7 +4,7 @@
         Recompute an official run from its published manifest and the auditor snapshot.
 
     python -m haos.cli ticket <final_seed> <draw_id>
-        Recompute one applicant's lottery ticket.
+        Recompute one applicant's lottery ticket. Add --entries N to get their draw key too.
 
     python -m haos.cli simulate [--n 35000]
         Compare the preset policies on synthetic data and print a summary.
@@ -51,8 +51,9 @@ def cmd_simulate(n: int) -> int:
     for r in compare(apps, halls, preset_policies(), "cli", 1):
         s = r["summary"]
         print(f"\n{r['policy']['name']}: {s['allocated']} allocated of {s['eligible']} eligible; "
-              f"seed churn {s['seed_sensitivity']:.1%}, data noise churn {s['data_noise_sensitivity']:.1%}")
-        for dim in ("region", "financial", "merit"):
+              f"{s['squatters']} squatter places; seed churn {s['seed_sensitivity']:.1%}, "
+              f"beds changed by false finance claims {s['misreport_sensitivity']:.1%}")
+        for dim in ("location", "finance", "cohort"):
             print("  " + dim.ljust(10) + "  ".join(f"{b['group']}: {b['rate']:.0%}" for b in r["breakdowns"][dim]))
     return 0
 
@@ -67,13 +68,17 @@ def main(argv=None) -> int:
     t = sub.add_parser("ticket")
     t.add_argument("final_seed")
     t.add_argument("draw_id")
+    t.add_argument("--entries", type=int)
     s = sub.add_parser("simulate")
     s.add_argument("--n", type=int, default=35000)
     args = ap.parse_args(argv)
     if args.cmd == "verify":
         return cmd_verify(args.manifest, args.snapshot, args.policy)
     if args.cmd == "ticket":
-        print(lottery.ticket(args.final_seed, args.draw_id))
+        tk = lottery.ticket(args.final_seed, args.draw_id)
+        print(tk)
+        if args.entries:
+            print(f"draw key with {args.entries} entries: {lottery.draw_key(tk, args.entries):.12f}")
         return 0
     return cmd_simulate(args.n)
 

@@ -24,7 +24,7 @@ def test_full_session(client, tmp_path):
     assert client.get("/api/admin/overview", headers=A).json()["beds"] == 8000
 
     pols = client.get("/api/admin/policies", headers=A).json()
-    balanced = next(p for p in pols if p["name"] == "HAOS balanced")
+    balanced = next(p for p in pols if p["name"] == "HAOS v3")
     sim = client.post("/api/admin/simulate", headers=A, json={"policy_ids": [pols[0]["id"], balanced["id"]], "sensitivity_seeds": 1})
     assert sim.status_code == 200, sim.text
     assert len(sim.json()["results"]) == 2
@@ -37,11 +37,6 @@ def test_full_session(client, tmp_path):
     r = client.put("/api/student/application", headers=S, json={"hall_prefs": prefs, "accept_any_hall": True, "consent": True})
     assert r.status_code == 200, r.text
 
-    # Discretion case before freeze
-    other = client.get("/api/admin/applicants?q=26", headers=A).json()[0]
-    r = client.post("/api/admin/discretion", headers=A, json={"matric": other["matric"], "category": "bereavement", "reason": "Parent died during the session", "approver": "Dean of Student Affairs"})
-    assert r.status_code == 200, r.text
-
     run = client.post("/api/admin/runs/commit", headers=A, json={"policy_id": balanced["id"]}).json()
     assert run["status"] == "committed" and len(run["seed_commitment"]) == 64
     assert client.get("/api/public/summary").json()["stage"] == "policy_frozen"
@@ -50,6 +45,7 @@ def test_full_session(client, tmp_path):
     run = client.post(f"/api/admin/runs/{run['id']}/execute", headers=A).json()
     assert run["status"] == "executed"
     assert run["manifest"]["allocated"] == 8000
+    assert run["manifest"]["squatters"] > 0
     pub = client.get("/api/public/summary").json()
     assert pub["stage"] == "allocated" and pub["manifest"]["outcome_hash"]
 
@@ -77,6 +73,11 @@ def test_full_session(client, tmp_path):
     rel = client.post(f"/api/student/offers/{o['id']}/release", headers=S2).json()
     assert rel["status"] == "released" and rel["refund"] > 0
     assert client.get("/api/admin/overview", headers=A).json()["offers"]["reoffers"] == before + 1
+    # The freed bed went to the first squatter in line
+    newest = client.get("/api/admin/offers?status=offered", headers=A).json()["items"]
+    reoffer = max(newest, key=lambda x: x["id"])
+    S3 = login(client, "student", reoffer["matric"])
+    assert client.get("/api/student/me", headers=S3).json()["outcome"]["status"] == "squatter"
 
     # Demo activity, then time passes and deadlines are processed
     act = client.post("/api/admin/demo/activity", headers=A, json={"accept_rate": 0.8, "arrival_rate": 0.9, "release_rate": 0.01}).json()
@@ -102,7 +103,7 @@ def test_full_session(client, tmp_path):
 
     # Student view carries an explanation
     me = client.get("/api/student/me", headers=S).json()
-    assert me["outcome"]["status"] in ("allocated", "waitlisted", "ineligible")
+    assert me["outcome"]["status"] in ("allocated", "squatter", "waitlisted", "ineligible")
 
     assert client.get("/api/admin/log/verify", headers=A).json()["valid"] is True
     assert client.post("/api/admin/demo/reset", headers=A).status_code == 200

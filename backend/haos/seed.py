@@ -2,12 +2,13 @@
 
     python -m haos.seed            # 35,000 applicants
     python -m haos.seed --n 5000   # smaller, faster
+    python -m haos.seed --if-needed  # only when there is no v3 database yet
 """
 from __future__ import annotations
 
 import argparse
 
-from sqlalchemy import delete, insert
+from sqlalchemy import inspect, insert
 
 from .api import services as svc
 from .api.db import Base, SessionLocal, engine
@@ -49,9 +50,20 @@ def seed(n: int = 35000, rng_seed: int = 2026) -> None:
         db.close()
 
 
+def has_v3_schema() -> bool:
+    insp = inspect(engine)
+    if "applicants" not in insp.get_table_names():
+        return False
+    return "location_band" in {c["name"] for c in insp.get_columns("applicants")}
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=35000)
     ap.add_argument("--seed", type=int, default=2026)
+    ap.add_argument("--if-needed", action="store_true", help="seed only if the database has no v3 tables yet")
     args = ap.parse_args()
-    seed(args.n, args.seed)
+    if args.if_needed and has_v3_schema():
+        print("Database already holds a v3 session; leaving it as it is.")
+    else:
+        seed(args.n, args.seed)

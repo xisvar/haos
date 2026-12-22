@@ -1,3 +1,4 @@
+import math
 from collections import Counter
 
 import pytest
@@ -5,15 +6,21 @@ import pytest
 from haos.data import synthetic
 from haos.engine import Applicant, Hall, Policy, allocate, preset_policies
 from haos.engine import lottery
-from haos.engine.allocate import apportion, percentiles
-from haos.engine.policy import Bands, Pool, Weights
+from haos.engine.allocate import apportion
+from haos.engine.policy import Cohorts, Gates, NeedGrid, Reps, Squatters
 
 
 def mk(i, **kw):
     base = dict(id=f"S{i:03d}", gender="F", campus="main", faculty="Arts", department="English", level=300,
-                new_entrant=False, final_year=False, merit_raw=3.0, region_band=0.4, hall_prefs=["A", "B"])
+                new_entrant=False, final_year=False, location_band="middle", finance_level="some", cgpa=3.5,
+                hall_prefs=["A", "B"])
     base.update(kw)
     return Applicant(**base)
+
+
+def no_extras(**kw) -> Policy:
+    """v3 rules with the reps pool and squatter places off, for small focused tests."""
+    return Policy(name="t", reps=Reps(share_of_beds=0), squatters=Squatters(share_of_beds=0), **kw)
 
 
 @pytest.fixture(scope="module")
@@ -25,13 +32,6 @@ def synth():
     ]
 
 
-def test_percentiles_ties_share_rank():
-    p = percentiles({"a": 1, "b": 2, "c": 2, "d": 3})
-    assert p["a"] == pytest.approx(0.125)
-    assert p["b"] == p["c"] == pytest.approx(0.5)
-    assert p["d"] == pytest.approx(0.875)
-
-
 def test_apportion_sums_to_total():
     out = apportion(101, {"x": 0.3, "y": 0.45, "z": 0.25})
     assert sum(out.values()) == 101
@@ -39,11 +39,60 @@ def test_apportion_sums_to_total():
 
 
 def test_gates_record_reasons():
-    a = mk(1, registered=False, sanction_sessions_ago=0)
+    a = mk(1, registered=False, cgpa=2.4)
     res = allocate([a], [Hall("A", "A", "F", "main", 5)], Policy(name="t"), "seed")
     e = res.explanations[a.id]
     assert e.status == "ineligible"
-    assert set(e.reasons) == {"not_registered", "recent_serious_sanction"}
+    assert set(e.reasons) == {"not_registered", "below_academic_threshold"}
+
+
+def test_freshers_exempt_from_threshold_and_threshold_can_be_off():
+    fresher = mk(1, new_entrant=True, level=100, cgpa=None)
+    low = mk(2, cgpa=2.0)
+    halls = [Hall("A", "A", "F", "main", 5)]
+    res = allocate([fresher, low], halls, Policy(name="t"), "seed")
+    assert res.explanations[fresher.id].status == "allocated"
+    assert res.explanations[low.id].status == "ineligible"
+    res = allocate([fresher, low], halls, Policy(name="t", gates=Gates(min_cgpa=None)), "seed")
+    assert res.explanations[low.id].status == "allocated"
+
+
+def test_entries_follow_grid_and_welfare():
+    p = Policy(name="t")
+    apps = [mk(1, location_band="near", finance_level="lower"), mk(2, location_band="outside", finance_level="high"),
+            mk(3, location_band="near", finance_level="lower", welfare=True)]
+    res = allocate(apps, [Hall("A", "A", "F", "main", 1)], p, "seed")
+    assert res.explanations["S001"].entries == 1
+    assert res.explanations["S002"].entries == 5
+    # Welfare moves to high need and gains one extra entry: near, high (2) plus 1.
+    assert res.explanations["S003"].entries == 3
+
+
+def test_grid_must_be_complete():
+    with pytest.raises(ValueError):
+        NeedGrid(entries={"near": {"lower": 1, "some": 1, "high": 2}})
+    with pytest.raises(ValueError):
+        NeedGrid(entries={b: {"lower": 0, "some": 1, "high": 1} for b in ("near", "middle", "far", "outside")})
+
+
+def test_more_entries_win_more_often():
+    """Over many seeds, 4 entries should win roughly as the weighted draw predicts against 1 entry."""
+    hi = [mk(i, location_band="far", finance_level="high") for i in range(50)]          # 4 entries
+    lo = [mk(100 + i, location_band="near", finance_level="lower") for i in range(50)]  # 1 entry
+    halls = [Hall("A", "A", "F", "main", 20)]
+    wins = Counter()
+    for s in range(300):
+        res = allocate(hi + lo, halls, no_extras(), f"s{s}")
+        for aid in res.hall_assignments:
+            wins["hi" if aid < "S100" else "lo"] += 1
+    share_hi = wins["hi"] / (wins["hi"] + wins["lo"])
+    assert 0.75 < share_hi < 0.9
+
+
+def test_draw_key_orders_by_entries_for_same_ticket():
+    t = lottery.ticket("f", "x")
+    assert lottery.draw_key(t, 4) > lottery.draw_key(t, 1)
+    assert 0 < lottery.ticket_unit(t) < 1
 
 
 def test_capacity_and_compatibility(synth):
@@ -54,14 +103,74 @@ def test_capacity_and_compatibility(synth):
         caps = {h.id: h for h in halls}
         assert all(per_hall[h] <= caps[h].capacity for h in per_hall)
         by_id = {a.id: a for a in apps}
-        for aid, hid in res.hall_assignments.items():
+        for aid, hid in {**res.hall_assignments, **res.squatter_assignments}.items():
             assert by_id[aid].gender == caps[hid].gender
             assert by_id[aid].campus == caps[hid].campus
-            assert res.explanations[aid].status == "allocated"
+        assert not set(res.hall_assignments) & set(res.squatter_assignments)
         waiting = {aid for lst in res.waitlists.values() for aid in lst}
         assert not waiting & set(res.hall_assignments)
-        # Demand far exceeds supply, so every bed should be used.
         assert len(res.hall_assignments) == sum(h.capacity for h in halls)
+        sq_per_hall = Counter(res.squatter_assignments.values())
+        for hid, n in sq_per_hall.items():
+            assert n <= math.ceil(policy.squatters.share_of_beds * caps[hid].capacity)
+
+
+def test_squatters_are_next_in_order_and_head_the_waitlist():
+    apps = [mk(i) for i in range(40)]
+    halls = [Hall("A", "A", "F", "main", 10)]
+    res = allocate(apps, halls, Policy(name="t", reps=Reps(share_of_beds=0)), "seed")
+    order = sorted(apps, key=lambda a: res.explanations[a.id].draw_position)
+    assert {a.id for a in order[:10]} == set(res.hall_assignments)
+    assert {a.id for a in order[10:15]} == set(res.squatter_assignments)
+    wl = res.waitlists["F/main"]
+    assert wl[:5] == [a.id for a in order[10:15]]
+    assert all(res.explanations[a].status == "squatter" for a in wl[:5])
+
+
+def test_reps_pool_caps_and_losers_stay_in_draw():
+    reps = [mk(i, rep=True) for i in range(10)]
+    others = [mk(100 + i) for i in range(190)]
+    halls = [Hall("A", "A", "F", "main", 100)]
+    res = allocate(reps + others, halls, Policy(name="t", reps=Reps(share_of_beds=0.03), squatters=Squatters(share_of_beds=0)), "seed")
+    routes = Counter(res.explanations[a.id].route for a in reps if a.id in res.hall_assignments)
+    assert routes["reps_pool"] == 3
+    assert all(res.explanations[a.id].status in ("allocated", "waitlisted") for a in reps)
+
+
+def test_cohort_share_reserves_beds_for_new_entrants():
+    new = [mk(i, new_entrant=True, level=100, cgpa=None, location_band="near", finance_level="lower") for i in range(30)]
+    cont = [mk(100 + i, location_band="outside", finance_level="high") for i in range(100)]
+    halls = [Hall("A", "A", "F", "main", 20)]
+    res = allocate(new + cont, halls, no_extras(cohorts=Cohorts(shares={"new": 0.5})), "seed")
+    got_new = sum(1 for a in new if a.id in res.hall_assignments)
+    assert got_new >= 10
+    assert sum(1 for a in new if res.explanations[a.id].route == "cohort_share") == 10
+
+
+def test_serial_dictatorship_in_draw_order():
+    a, b = mk(1, hall_prefs=["A", "B"]), mk(2, hall_prefs=["A", "B"])
+    halls = [Hall("A", "A", "F", "main", 1), Hall("B", "B", "F", "main", 1)]
+    res = allocate([a, b], halls, no_extras(), "seed")
+    first = min((a, b), key=lambda x: res.explanations[x.id].draw_position)
+    assert res.hall_assignments[first.id] == "A"
+
+
+def test_outside_preferences_flagged():
+    a, b = mk(1, hall_prefs=["A"]), mk(2, hall_prefs=["A"])
+    halls = [Hall("A", "A", "F", "main", 1), Hall("B", "B", "F", "main", 1)]
+    res = allocate([a, b], halls, no_extras(), "seed")
+    second = max((a, b), key=lambda x: res.explanations[x.id].draw_position)
+    assert res.explanations[second.id].outside_preferences is True
+    assert res.hall_assignments[second.id] == "B"
+
+
+def test_ballot_is_one_entry_each(synth):
+    apps, halls = synth
+    ballot = next(p for p in preset_policies() if p.name == "Current ballot")
+    res = allocate(apps, halls, ballot, "seed")
+    assert {e.entries for e in res.explanations.values() if e.entries is not None} == {1}
+    assert not res.squatter_assignments
+    assert set(Counter(res.explanations[a].route for a in res.hall_assignments)) == {"draw"}
 
 
 def test_deterministic_and_seed_dependent(synth):
@@ -82,91 +191,26 @@ def test_commitment_must_match(synth):
     assert res.manifest["seed_commitment"] == lottery.commit("real")
 
 
-def test_ticket_is_recomputable_from_manifest(synth):
+def test_ticket_and_key_recomputable_from_manifest(synth):
     apps, halls = synth
     res = allocate(apps, halls, Policy(name="t"), "abc")
     m = res.manifest
     assert lottery.final_seed(m["revealed_seed"], m["input_hash"]) == m["final_seed"]
-    a = apps[42]
-    assert res.explanations[a.id].ticket == lottery.ticket(m["final_seed"], a.id)
+    a = next(x for x in apps if res.explanations[x.id].status != "ineligible")
+    e = res.explanations[a.id]
+    assert e.ticket == lottery.ticket(m["final_seed"], a.id)
+    assert e.draw_key == pytest.approx(lottery.draw_key(e.ticket, e.entries))
     assert lottery.snapshot_hash(apps, halls) == m["input_hash"]
 
 
-def test_ballot_ignores_priority(synth):
-    apps, halls = synth
-    ballot = next(p for p in preset_policies() if p.name == "Current ballot")
-    res = allocate(apps, halls, ballot, "seed")
-    routes = Counter(res.explanations[a].route for a in res.hall_assignments)
-    assert set(routes) <= {"lottery_won", "spillover"}
-
-
-def test_strict_ranking_respects_priority():
-    apps = [mk(i, merit_raw=1 + i * 0.1, region_band=0.4) for i in range(30)]
-    halls = [Hall("A", "A", "F", "main", 10)]
-    p = Policy(name="strict", weights=Weights(merit=1, need=0), bands=Bands(guaranteed_share=1.0, lottery_depth=1.0))
-    res = allocate(apps, halls, p, "seed")
-    winners = {a.id for a in apps[-10:]}
-    assert set(res.hall_assignments) == winners
-
-
-def test_lottery_band_bounds():
-    apps = [mk(i, merit_raw=1 + i * 0.1) for i in range(40)]
-    halls = [Hall("A", "A", "F", "main", 10)]
-    p = Policy(name="b", weights=Weights(merit=1, need=0), bands=Bands(guaranteed_share=0.5, lottery_depth=2.0))
-    res = allocate(apps, halls, p, "seed")
-    # Top 5 guaranteed; 5 more drawn from ranks 6 to 20; ranks 21 and below cannot win.
-    ranked = sorted(apps, key=lambda a: -a.merit_raw)
-    assert {a.id for a in ranked[:5]} <= set(res.hall_assignments)
-    assert not {a.id for a in ranked[20:]} & set(res.hall_assignments)
-    assert len(res.hall_assignments) == 10
-
-
-def test_pool_capacity_and_priority():
-    apps = [mk(i, pools=["medical"]) for i in range(5)] + [mk(100 + i, merit_raw=5.0) for i in range(100)]
-    halls = [Hall("A", "A", "F", "main", 100)]
-    p = Policy(name="p", pools=[Pool(id="medical", label="m", share_of_beds=0.03)])
-    res = allocate(apps, halls, p, "seed")
-    pool_winners = [a for a in apps[:5] if res.explanations[a.id].route == "pool:medical"]
-    assert len(pool_winners) == 3
-    assert all(a.id in res.hall_assignments for a in pool_winners)
-
-
-def test_serial_dictatorship_gives_top_priority_first_choice():
-    hi = mk(1, merit_raw=5.0, hall_prefs=["A", "B"])
-    lo = mk(2, merit_raw=1.0, hall_prefs=["A", "B"])
-    halls = [Hall("A", "A", "F", "main", 1), Hall("B", "B", "F", "main", 1)]
-    p = Policy(name="s", weights=Weights(merit=1, need=0), bands=Bands(guaranteed_share=1.0, lottery_depth=1.0))
-    res = allocate([hi, lo], halls, p, "seed")
-    assert res.hall_assignments[hi.id] == "A"
-    assert res.hall_assignments[lo.id] == "B"
-
-
-def test_outside_preferences_flagged():
-    a = mk(1, hall_prefs=["A"])
-    b = mk(2, hall_prefs=["A"], merit_raw=1.0)
-    halls = [Hall("A", "A", "F", "main", 1), Hall("B", "B", "F", "main", 1)]
-    p = Policy(name="s", weights=Weights(merit=1, need=0), bands=Bands(guaranteed_share=1.0, lottery_depth=1.0))
-    res = allocate([a, b], halls, p, "seed")
-    assert res.explanations[b.id].outside_preferences is True
-    assert res.hall_assignments[b.id] == "B"
-
-
-def test_spillover_fills_unused_cohort_beds():
-    finals = [mk(i, final_year=True, level=400) for i in range(2)]
-    cont = [mk(100 + i) for i in range(50)]
-    halls = [Hall("A", "A", "F", "main", 20)]
-    res = allocate(finals + cont, halls, Policy(name="s"), "seed")
-    assert len(res.hall_assignments) == 20
-    assert any(res.explanations[a].route == "spillover" for a in res.hall_assignments)
-
-
-def test_policy_hash_changes_with_weights():
+def test_policy_hash_changes_with_settings():
     a = Policy(name="x")
-    b = Policy(name="x", weights=Weights(merit=0.6, need=0.4))
     assert a.hash() == Policy(name="x").hash()
-    assert a.hash() != b.hash()
+    assert a.hash() != Policy(name="x", gates=Gates(min_cgpa=2.5)).hash()
 
 
-def test_policy_rejects_oversized_pools():
+def test_policy_rejects_oversized_shares():
     with pytest.raises(ValueError):
-        Policy(name="x", pools=[Pool(id="a", label="a", share_of_beds=0.2), Pool(id="b", label="b", share_of_beds=0.1)])
+        Policy(name="x", cohorts=Cohorts(shares={"new": 0.5, "final": 0.4}))
+    with pytest.raises(ValueError):
+        Cohorts(shares={"continuing": 0.2})

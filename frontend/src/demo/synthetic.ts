@@ -1,5 +1,5 @@
 // Port of backend/haos/data/synthetic.py. All data is invented.
-import { Applicant, Hall, mulberry32, gauss } from "./engine";
+import { Applicant, Band, Hall, Level, gauss, mulberry32 } from "./engine";
 
 const FACULTIES: Record<string, [string[], number]> = {
   Arts: [["English", "History and Strategic Studies", "Linguistics", "Philosophy", "Creative Arts", "Foreign Languages"], 4],
@@ -17,12 +17,13 @@ const FACULTIES: Record<string, [string[], number]> = {
 };
 const CMUL = new Set(["Basic Medical Sciences", "Clinical Sciences", "Dental Sciences", "Pharmacy"]);
 const SIZE: Record<string, number> = { Arts: 9, Education: 9, Engineering: 13, "Environmental Sciences": 7, Law: 6, "Management Sciences": 13, Science: 15, "Social Sciences": 14, "Basic Medical Sciences": 4, "Clinical Sciences": 3, "Dental Sciences": 1, Pharmacy: 2 };
-const AGG: Record<string, number> = { Arts: 61, Education: 57, Engineering: 72, "Environmental Sciences": 66, Law: 74, "Management Sciences": 68, Science: 65, "Social Sciences": 68, "Basic Medical Sciences": 74, "Clinical Sciences": 82, "Dental Sciences": 79, Pharmacy: 77 };
-const LAGOS: Record<string, number> = {
-  "Lagos Mainland": 0.1, Shomolu: 0.1, Surulere: 0.1, Mushin: 0.4, Kosofe: 0.4, Ikeja: 0.4, "Oshodi Isolo": 0.4, "Lagos Island": 0.4,
-  "Eti Osa": 0.4, Apapa: 0.4, "Ajeromi Ifelodun": 0.4, "Amuwo Odofin": 0.4, Agege: 0.4, "Ifako Ijaiye": 0.7, Alimosho: 0.7,
-  Ikorodu: 0.7, Ojo: 0.7, Badagry: 0.7, Epe: 0.7, "Ibeju Lekki": 0.7,
+// Illustrative commute bands relative to Akoka; a real deployment uses measured peak travel times per LGA.
+const LAGOS: Record<string, Band> = {
+  "Lagos Mainland": "near", Shomolu: "near", Surulere: "near", Mushin: "middle", Kosofe: "middle", Ikeja: "middle", "Oshodi Isolo": "middle",
+  "Lagos Island": "middle", "Eti Osa": "middle", Apapa: "middle", "Ajeromi Ifelodun": "middle", "Amuwo Odofin": "middle", Agege: "middle",
+  "Ifako Ijaiye": "far", Alimosho: "far", Ikorodu: "far", Ojo: "far", Badagry: "far", Epe: "far", "Ibeju Lekki": "far",
 };
+const FINANCE_MIX: Record<Band, number[]> = { near: [0.3, 0.5, 0.2], middle: [0.25, 0.5, 0.25], far: [0.2, 0.5, 0.3], outside: [0.25, 0.48, 0.27] };
 const STATES = ["Ogun", "Oyo", "Osun", "Ondo", "Ekiti", "Kwara", "Edo", "Delta", "Anambra", "Imo", "Enugu", "Abia", "Rivers", "Akwa Ibom", "Kogi", "Benue", "FCT", "Kaduna", "Kano", "Plateau", "Niger", "Bayelsa"];
 export const HALLS: Hall[] = [
   { id: "H01", name: "Lagoon Hall", gender: "M", campus: "main", capacity: 900, price: 60000 },
@@ -56,7 +57,7 @@ export function generate(n = 35000, seed = 2026): Person[] {
   };
   const facs = Object.keys(FACULTIES);
   const lagos = Object.keys(LAGOS);
-  const lagosW = lagos.map((l) => (LAGOS[l] === 0.1 ? 5 : LAGOS[l] === 0.4 ? 4 : 3));
+  const lagosW = lagos.map((l) => (LAGOS[l] === "near" ? 5 : LAGOS[l] === "middle" ? 4 : 3));
   const out: Person[] = [];
   for (let i = 0; i < n; i++) {
     const fac = weighted(facs, facs.map((f) => SIZE[f]));
@@ -68,15 +69,12 @@ export function generate(n = 35000, seed = 2026): Person[] {
     if (rng() < 0.27) { isNew = true; de = rng() < 0.12; level = de ? 200 : 100; }
     else { const lv: number[] = []; for (let l = 200; l <= duration * 100; l += 100) lv.push(l); level = choice(lv); }
     const final = !isNew && level === duration * 100;
-    let home: string, band: number;
-    if (rng() < 0.46) { home = weighted(lagos, lagosW); band = LAGOS[home]; } else { home = choice(STATES); band = 1; }
-    const merit = isNew ? Math.max(40, Math.min(98, gauss(rng, AGG[fac], 6))) : Math.max(1, Math.min(5, gauss(rng, 3.25, 0.7)));
-    const pFin = band >= 0.7 ? 0.24 : 0.18;
-    const fr = rng();
-    const fin = fr < pFin * 0.3 ? 1 : fr < pFin ? 0.5 : 0;
-    const pools: string[] = [];
-    if (rng() < 0.012) pools.push("medical");
-    if (rng() < 0.007) { pools.push("international"); band = 1; home = "Outside Nigeria"; }
+    let home: string, band: Band;
+    if (rng() < 0.46) { home = weighted(lagos, lagosW); band = LAGOS[home]; } else { home = choice(STATES); band = "outside"; }
+    const cgpa = isNew ? null : Math.round(Math.max(1, Math.min(5, gauss(rng, 3.55, 0.52))) * 100) / 100;
+    const fin = weighted<Level>(["lower", "some", "high"], FINANCE_MIX[band]);
+    const welfare = rng() < 0.01;
+    const rep = !isNew && rng() < 0.015;
     const sanction = rng() < 0.012 ? choice([0, 1, 2, 3]) : null;
     const options = HALLS.filter((h) => h.gender === gender && h.campus === campus);
     const k = Math.min(options.length, 3 + Math.floor(rng() * 3));
@@ -90,8 +88,8 @@ export function generate(n = 35000, seed = 2026): Person[] {
     const entryYear = isNew ? 26 : 26 - (level / 100 - 1);
     out.push({
       id: `A${String(i + 1).padStart(6, "0")}`, gender, campus, faculty: fac, department: dept, level, new_entrant: isNew, final_year: final,
-      merit_raw: Math.round(merit * 100) / 100, region_band: band, financial_tier: fin, registered: rng() > 0.03, within_duration: rng() > 0.035,
-      sanction_sessions_ago: sanction, excluded_hostel: rng() < 0.015, standing_ok: isNew ? true : merit >= 1.5, pools, hall_prefs: prefs,
+      location_band: band, finance_level: fin, cgpa, welfare, rep, registered: rng() > 0.03, within_duration: rng() > 0.035,
+      sanction_sessions_ago: sanction, excluded_hostel: rng() < 0.015, hall_prefs: prefs,
       accept_any_hall: rng() < 0.75, matric: `${String(entryYear).padStart(2, "0")}${String(i + 1).padStart(7, "0")}`,
       name: `${choice(gender === "F" ? FN_F : FN_M)} ${choice(SUR)}`, home, applied: true,
     });
@@ -99,7 +97,7 @@ export function generate(n = 35000, seed = 2026): Person[] {
   return out;
 }
 
-export function engineView(p: Person, extraPools: string[] = []): Applicant {
+export function engineView(p: Person): Applicant {
   const { matric: _m, name: _n, home: _h, applied: _a, ...rest } = p;
-  return extraPools.length ? { ...rest, pools: [...new Set([...rest.pools, ...extraPools])].sort() } : rest;
+  return rest;
 }

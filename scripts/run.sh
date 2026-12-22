@@ -9,7 +9,7 @@ cd "$ROOT/backend"
 if [ ! -d .venv ]; then python3 -m venv .venv; fi
 source .venv/bin/activate
 pip install -q -r requirements.txt
-[ -f haos.db ] || python -m haos.seed
+python -m haos.seed --if-needed
 export HAOS_SECRET="${HAOS_SECRET:-haos-local-demo}"
 echo "HAOS is running at http://localhost:8000"
 uvicorn haos.api.main:app --port 8000
