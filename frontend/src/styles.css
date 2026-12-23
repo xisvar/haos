@@ -2,7 +2,8 @@
    Quality line: reads like a well kept public notice board, and works on a cheap phone at the hall desk.
    Atkinson Hyperlegible was drawn by the Braille Institute for low vision readers, which suits a public
    service read by every student; JetBrains Mono sets tickets, hashes and bed tag codes so each
-   character is unambiguous. Lagoon blue marks the main action and the focus ring; most of the page is neutral.
+   character is unambiguous. Colour is white, black and one blue (the landing page's #1d4ed8). Blue marks the main
+   action, the focus ring and chart bars; status is carried by words, with black, white and blue as support.
    The one highlight idea is the ticket stub: numbers that come out of the draw are printed like a raffle stub. */
 
 @font-face { font-family: "Atkinson Hyperlegible"; src: url("./assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
@@ -12,28 +13,28 @@
 
 :root {
   color-scheme: light;
-  /* colour by job */
-  --bg: #f3f6f7;
+  /* colour by job: white, black and one blue */
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #e9eff1;
-  --text: #13232b;
-  --text-2: #3f525b;
-  --text-muted: #56676f;
-  --line: #d3dde0;
-  --field-line: #6f8189;
-  --accent: #0f5c6e;
+  --surface-2: #f3f4f6;
+  --text: #0b0d10;
+  --text-2: #3a3f47;
+  --text-muted: #5b6169;
+  --line: #dcdfe3;
+  --field-line: #767c85;
+  --accent: #1d4ed8;
   --on-accent: #ffffff;
-  --accent-soft: #d8ebee;
-  --bar: #2a6fcb;
-  --good: #22693d;
-  --good-soft: #dcefe2;
-  --warn: #7a2f7d;
-  --warn-soft: #f2e3f2;
-  --danger: #a8231c;
-  --danger-soft: #f7dcd9;
-  --info-soft: #e2e8f6;
-  --tag: #d7ecef;
-  --tag-ink: #0d2a33;
+  --accent-soft: #e8eefc;
+  --bar: var(--accent);
+  --good: var(--accent);
+  --good-soft: var(--accent-soft);
+  --warn: var(--text);
+  --warn-soft: var(--surface-2);
+  --danger: var(--text);
+  --danger-soft: var(--surface-2);
+  --info-soft: var(--surface-2);
+  --tag: var(--accent-soft);
+  --tag-ink: var(--text);
   /* older names kept so every page reads the same tokens */
   --panel: var(--surface); --panel-2: var(--surface-2); --ink: var(--text); --ink-2: var(--text-2); --muted: var(--text-muted);
   --lagoon: var(--accent); --lagoon-ink: var(--on-accent); --lagoon-soft: var(--accent-soft); --bad: var(--danger); --bad-soft: var(--danger-soft);
@@ -57,18 +58,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0f1a1f; --surface: #16242b; --surface-2: #1d2f37; --text: #e8eef0; --text-2: #b9c7cc; --text-muted: #98a9b0;
-    --line: #2b3f48; --field-line: #6b8290; --accent: #5fb3c6; --on-accent: #08242b; --accent-soft: #173d47; --bar: #4b93e8;
-    --good: #6cc48b; --good-soft: #17352a; --warn: #e3a6e6; --warn-soft: #3a1f3b; --danger: #f08a80; --danger-soft: #3d1b19;
-    --info-soft: #1f2a44; --tag: #173d47; --tag-ink: #e6f6f8;
+    --bg: #0b0d10; --surface: #14171b; --surface-2: #1c2026; --text: #f3f4f6; --text-2: #c4c8ce; --text-muted: #9aa0a8;
+    --line: #2a2f36; --field-line: #6b727b; --accent: #8fb0ff; --on-accent: #0b0d10; --accent-soft: #1a2544;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1a1f; --surface: #16242b; --surface-2: #1d2f37; --text: #e8eef0; --text-2: #b9c7cc; --text-muted: #98a9b0;
-  --line: #2b3f48; --field-line: #6b8290; --accent: #5fb3c6; --on-accent: #08242b; --accent-soft: #173d47; --bar: #4b93e8;
-  --good: #6cc48b; --good-soft: #17352a; --warn: #e3a6e6; --warn-soft: #3a1f3b; --danger: #f08a80; --danger-soft: #3d1b19;
-  --info-soft: #1f2a44; --tag: #173d47; --tag-ink: #e6f6f8;
+  --bg: #0b0d10; --surface: #14171b; --surface-2: #1c2026; --text: #f3f4f6; --text-2: #c4c8ce; --text-muted: #9aa0a8;
+    --line: #2a2f36; --field-line: #6b727b; --accent: #8fb0ff; --on-accent: #0b0d10; --accent-soft: #1a2544;
 }
 
 * { box-sizing: border-box; }
@@ -105,7 +102,7 @@ li { text-wrap: pretty; }
 /* ---------- shells ---------- */
 .shell { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .side {
-  background: var(--surface); padding: var(--s5) var(--s3);
+  background: var(--surface-2); padding: var(--s5) var(--s3);
   position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: var(--s1);
 }
 .brand { display: flex; align-items: center; min-height: 44px; gap: var(--s2); padding: 0 var(--s2) var(--s4); text-decoration: none; color: var(--text); }
@@ -115,8 +112,8 @@ li { text-wrap: pretty; }
   display: flex; align-items: center; min-height: 44px; padding: 0 var(--s3); border-radius: var(--radius-s); color: var(--text-2); text-decoration: none;
   transition: background-color 150ms var(--ease), color 150ms var(--ease);
 }
-.nav a:hover { background: var(--surface-2); color: var(--text); }
-.nav a.active { background: var(--surface-2); color: var(--text); font-weight: 700; }
+.nav a:hover { background: var(--surface); color: var(--text); }
+.nav a.active { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: inset 0 0 0 1px var(--line); }
 .side .foot { margin-top: auto; padding: var(--s2); font-size: var(--fs-xs); color: var(--text-muted); }
 .main { padding: var(--s6) var(--s6) var(--s8); min-width: 0; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s4); flex-wrap: wrap; margin-bottom: var(--s5); }
@@ -125,7 +122,7 @@ li { text-wrap: pretty; }
 .narrow { max-width: 600px; margin: 0 auto; padding: var(--s5) var(--s4) var(--s8); }
 .topbar {
   display: flex; justify-content: space-between; align-items: center; gap: var(--s3);
-  padding: var(--s3) var(--s4); background: var(--surface);
+  padding: var(--s3) var(--s4); background: var(--surface-2);
 }
 .topbar .brand { padding: 0; }
 
@@ -169,7 +166,7 @@ button:hover { background: var(--surface-2); }
 button:active { transform: translateY(1px); }
 button.primary, .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
 button.primary:hover { background: color-mix(in oklab, var(--accent) 86%, var(--text)); }
-button.danger { color: var(--danger); border-color: var(--danger); }
+button.danger { color: var(--text); border: 2px solid var(--text); font-weight: 700; }
 button:disabled { opacity: .55; cursor: not-allowed; transform: none; }
 input, select, textarea {
   font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field-line);
@@ -186,15 +183,15 @@ label.check input { width: 22px; min-height: 22px; margin-top: 3px; cursor: poin
 /* ---------- status: words carry the meaning, colour supports it ---------- */
 .badge { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; font-size: var(--fs-s); font-weight: 700; white-space: nowrap; }
 .badge.good { background: var(--good-soft); color: var(--good); }
-.badge.warn { background: var(--warn-soft); color: var(--warn); }
-.badge.bad { background: var(--danger-soft); color: var(--danger); }
+.badge.warn { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
+.badge.bad { background: var(--text); color: var(--surface); }
 .badge.info { background: var(--info-soft); color: var(--text-2); }
 .badge.plain { background: var(--surface-2); color: var(--text-2); }
 
 .notice { border-radius: var(--radius-m); padding: var(--s3) var(--s4); background: var(--surface-2); }
-.notice.bad { background: var(--danger-soft); color: var(--text); }
-.notice.good { background: var(--good-soft); }
-.notice.warn { background: var(--warn-soft); }
+.notice.bad { background: var(--surface); box-shadow: inset 0 0 0 2px var(--text); font-weight: 700; }
+.notice.good { background: var(--accent-soft); }
+.notice.warn { background: var(--surface); box-shadow: inset 0 0 0 1px var(--field-line); }
 
 /* ---------- tables: the one place lines do a job ---------- */
 .table-wrap { overflow-x: auto; }
@@ -215,7 +212,7 @@ tr:last-child td { border-bottom: 0; }
 /* ---------- the bed tag ---------- */
 .bedtag {
   position: relative; background: var(--tag); color: var(--tag-ink); border-radius: var(--radius-l);
-  padding: 28px var(--s5) var(--s5); margin: var(--s2) 0 var(--s1); box-shadow: 0 1px 2px rgba(10, 30, 40, .12);
+  padding: 28px var(--s5) var(--s5); margin: var(--s2) 0 var(--s1); box-shadow: inset 0 0 0 1px var(--accent);
 }
 .bedtag::before {
   content: ""; position: absolute; top: 12px; left: 50%; width: 16px; height: 16px; margin-left: -8px;
@@ -237,7 +234,7 @@ tr:last-child td { border-bottom: 0; }
 .places .rest { display: grid; gap: var(--s2); }
 @media (max-width: 760px) { .places { grid-template-columns: 1fr; } }
 .place { display: block; text-decoration: none; color: var(--text); border-radius: var(--radius-m); padding: var(--s4); transition: background-color 150ms var(--ease); }
-.place:hover { background: var(--surface); }
+.place:hover { background: var(--surface-2); }
 .place b { display: block; font-size: var(--fs-h3); margin-bottom: 2px; text-decoration: underline; text-decoration-color: var(--text-muted); text-underline-offset: 4px; }
 .place span { color: var(--text-2); font-size: var(--fs-s); }
 .place.main { background: var(--surface); border: 1px solid var(--line); padding: var(--s5); align-self: start; }
@@ -246,7 +243,7 @@ tr:last-child td { border-bottom: 0; }
 
 .timeline { display: flex; gap: 0; flex-wrap: wrap; margin: var(--s2) 0 var(--s5); }
 .timeline .step { flex: 1 1 140px; padding: 10px 12px; border-top: 4px solid var(--line); color: var(--text-muted); font-size: var(--fs-s); }
-.timeline .step.done { border-top-color: var(--text-2); color: var(--text-2); }
+.timeline .step.done { border-top-color: var(--text); color: var(--text-2); }
 .timeline .step.now { border-top-color: var(--accent); color: var(--text); font-weight: 700; }
 
 .list-plain { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s3); }
