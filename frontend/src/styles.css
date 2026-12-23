@@ -55,14 +55,11 @@
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --ease: cubic-bezier(.2, .7, .3, 1);
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0b0d10; --surface: #14171b; --surface-2: #1c2026; --text: #f3f4f6; --text-2: #c4c8ce; --text-muted: #9aa0a8;
-    --line: #2a2f36; --field-line: #6b727b; --accent: #8fb0ff; --on-accent: #0b0d10; --accent-soft: #1a2544;
-}
+
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+html, html[data-theme] { background: #ffffff; color-scheme: light; }
 body {
   background: var(--bg);
   color: var(--text);
