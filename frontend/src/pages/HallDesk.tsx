@@ -1,19 +1,15 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, day, getToken, int, setToken, signIn } from "../api";
+import { api, day, getToken, int, setToken } from "../api";
+import { LoginForm } from "./Login";
 import { ErrorNote, Figure, Loading, OfferBadge, useAction, useLoad } from "../components/ui";
 
 function SignIn({ onDone }: { onDone: () => void }) {
-  const { data } = useLoad(() => api("/api/auth/demo-identities"));
   return (
     <div className="narrow stack">
       <h1>Hall desk</h1>
-      <p>In production hall officers sign in with staff accounts tied to their hall. In this demo, choose a hall.</p>
-      {!data ? <Loading /> : (
-        <div className="panel"><ul className="list-plain">
-          {data.halls.map((h: any) => <li key={h.id} className="spread"><span>{h.name}</span><button onClick={async () => { await signIn("hall", h.id); onDone(); }}>Open desk</button></li>)}
-        </ul></div>
-      )}
+      <p>Sign in with the hall officer account and choose your hall. A live system would use staff accounts tied to each hall.</p>
+      <LoginForm role="hall" onDone={onDone} />
     </div>
   );
 }

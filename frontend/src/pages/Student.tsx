@@ -1,37 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, day, getToken, int, naira, setToken, sha256Hex, signIn } from "../api";
+import { api, day, getToken, int, naira, setToken, sha256Hex } from "../api";
+import { LoginForm } from "./Login";
 import { Badge, ErrorNote, Loading, OfferBadge, useAction, useLoad } from "../components/ui";
 
 function SignIn({ onDone }: { onDone: () => void }) {
-  const { data } = useLoad(() => api("/api/auth/demo-identities"));
-  const [matric, setMatric] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const go = async (m: string) => {
-    try { await signIn("student", m); onDone(); } catch (e: any) { setErr(e.message); }
-  };
   return (
     <div className="narrow stack">
       <h1>Student portal</h1>
-      <p>In production you sign in with your university account. In this demo, pick a student or type a matric number.</p>
-      <ErrorNote error={err} />
-      <form className="row" onSubmit={(e) => { e.preventDefault(); go(matric.trim()); }}>
-        <input style={{ flex: 1 }} placeholder="Matric number" value={matric} onChange={(e) => setMatric(e.target.value)} aria-label="Matric number" />
-        <button className="primary" type="submit">Sign in</button>
-      </form>
-      {data?.students?.length > 0 && (
-        <div className="panel">
-          <h3>Demo students</h3>
-          <ul className="list-plain">
-            {data.students.map((s: any) => (
-              <li key={s.matric} className="spread">
-                <span><b>{s.name}</b><br /><span className="small muted">{s.label}. {s.department}, {s.level} level</span></span>
-                <button onClick={() => go(s.matric)}>Sign in</button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <p>Sign in with your matric number. A live system would use your university account.</p>
+      <LoginForm role="student" onDone={onDone} />
     </div>
   );
 }

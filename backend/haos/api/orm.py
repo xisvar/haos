@@ -70,6 +70,8 @@ class ApplicantRow(Base):
     accept_any_hall: Mapped[bool] = mapped_column(Boolean, default=True)
     applied: Mapped[bool] = mapped_column(Boolean, default=True)
     consented: Mapped[bool] = mapped_column(Boolean, default=True)
+    password_hash: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)   # test students only
+    test_account: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class PolicyRow(Base):

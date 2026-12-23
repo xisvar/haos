@@ -99,6 +99,8 @@ li { text-wrap: pretty; }
   border: 1px dashed currentColor; border-radius: var(--radius-s); padding: 0 .35em; margin: 0 .05em;
 }
 
+.cred { font-family: var(--mono); font-weight: 500; background: var(--surface-2); border-radius: var(--radius-s); padding: 1px 6px; }
+
 /* ---------- shells ---------- */
 .shell { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
 .side {

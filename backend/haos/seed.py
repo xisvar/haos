@@ -54,7 +54,7 @@ def has_v3_schema() -> bool:
     insp = inspect(engine)
     if "applicants" not in insp.get_table_names():
         return False
-    return "location_band" in {c["name"] for c in insp.get_columns("applicants")}
+    return {"location_band", "password_hash"} <= {c["name"] for c in insp.get_columns("applicants")}
 
 
 if __name__ == "__main__":

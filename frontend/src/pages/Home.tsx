@@ -9,7 +9,10 @@ export default function Home() {
   const without = Math.max(0, applicants - beds);
   return (
     <div className="home">
-      <div className="brand" style={{ padding: 0, marginBottom: 28 }}><b>HAOS</b><span>Hostel Allocation and Occupancy System</span></div>
+      <div className="spread" style={{ marginBottom: 28 }}>
+        <div className="brand" style={{ padding: 0 }}><b>HAOS</b><span>Hostel Allocation and Occupancy System</span></div>
+        <div className="row"><Link to="/register">Create a test student</Link><Link className="btn" to="/login">Sign in</Link></div>
+      </div>
       <h1><span className="stub">{int(beds)}</span> beds for <span className="stub">{int(applicants)}</span> applicants.</h1>
       <p className="lede">
         No method changes that ratio. HAOS decides who gets the beds in a way every student can check,

@@ -1,19 +1,20 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
-import { getToken, setToken, signIn } from "../../api";
+import { getToken, setToken } from "../../api";
+import { LoginForm } from "../Login";
 
 export default function AdminShell() {
   const [signedIn, setSignedIn] = useState(!!getToken("admin"));
   if (!signedIn) {
     return (
-      <div className="narrow" style={{ paddingTop: 64 }}>
-        <Link to="/" className="brand"><b>HAOS</b><span>Student Affairs</span></Link>
-        <div className="panel stack">
+      <>
+        <div className="topbar"><Link to="/" className="brand"><b>HAOS</b><span>Student Affairs</span></Link></div>
+        <main className="narrow stack">
           <h1>Student Affairs console</h1>
-          <p>In production this uses university staff accounts. The demo signs you in as a Student Affairs officer.</p>
-          <button className="primary" onClick={async () => { await signIn("admin"); setSignedIn(true); }}>Sign in as Student Affairs</button>
-        </div>
-      </div>
+          <p>Sign in with the Student Affairs account. A live system would use university staff accounts.</p>
+          <LoginForm role="admin" onDone={() => setSignedIn(true)} />
+        </main>
+      </>
     );
   }
   return (

@@ -1,8 +1,15 @@
-"""Demo sign in.
+"""Test sign in.
 
-The MVP issues signed tokens for three roles so every surface can be
-tried. Production replaces this with the university's own student and
-staff accounts; the role checks in the routes stay the same.
+The MVP has password sign in for three roles so every surface can be
+tried, and lets a tester create new students. Production replaces this
+with the university's own student and staff accounts; the role checks in
+the routes stay the same.
+
+Test credentials (override with environment variables):
+  Student Affairs   username "affairs", password HAOS_ADMIN_PASSWORD or Affairs2026
+  Hall officer      username "hall",    password HAOS_HALL_PASSWORD or Hall2026, then choose a hall
+  Seeded students   matric number,      password HAOS_STUDENT_PASSWORD or Student2026
+  Test students     the matric number and password set when they were created
 """
 from __future__ import annotations
 
@@ -17,6 +24,23 @@ from fastapi import Depends, Header, HTTPException
 
 SECRET = os.environ.get("HAOS_SECRET") or secrets.token_hex(32)
 ROLES = ("admin", "student", "hall")
+ADMIN_USER, ADMIN_PASSWORD = "affairs", os.environ.get("HAOS_ADMIN_PASSWORD", "Affairs2026")
+HALL_USER, HALL_PASSWORD = "hall", os.environ.get("HAOS_HALL_PASSWORD", "Hall2026")
+STUDENT_PASSWORD = os.environ.get("HAOS_STUDENT_PASSWORD", "Student2026")
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 200_000).hex()
+    return f"{salt}${digest}"
+
+
+def check_password(password: str, stored: str | None, default: str) -> bool:
+    if not stored:
+        return hmac.compare_digest(password, default)
+    salt, digest = stored.split("$", 1)
+    got = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 200_000).hex()
+    return hmac.compare_digest(got, digest)
 
 
 @dataclass

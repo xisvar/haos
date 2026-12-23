@@ -37,8 +37,19 @@ This repository is a working MVP running on synthetic data shaped like a UNILAG 
 | `/student` | Applicants: apply, rank halls, see the full explanation of their result, recompute their ticket, accept, decline, release, appeal |
 | `/hall` | Hall officers: arrival verification, room audits |
 | `/public` | Everyone: frozen policy and grid, seed commitment, manifest, outcomes by group, ticket checker |
+| `/login` | Sign in for every role, with the test accounts |
+| `/register` | Create a test student with the records you choose, then follow them through the draw |
 
-Sign in is a demo: you pick a role, and for students a matric number. Production would use the university's own accounts.
+Sign in uses test accounts, listed on every sign in page with a "Fill in" button. Production would use the university's own accounts.
+
+| Account | Username | Password |
+|---|---|---|
+| Student Affairs | `affairs` | `Affairs2026` |
+| Hall officer | `hall` (then choose a hall) | `Hall2026` |
+| Any of the 35,000 seeded students | their matric number | `Student2026` |
+| A test student you create at `/register` | the matric number it is given (starting 99) | the password you chose |
+
+Set `HAOS_ADMIN_PASSWORD`, `HAOS_HALL_PASSWORD` and `HAOS_STUDENT_PASSWORD` to change the defaults. A test student starts with no application. They can apply only while applications are open, so reset the session in the console first if an allocation has already run.
 
 ## Run it
 

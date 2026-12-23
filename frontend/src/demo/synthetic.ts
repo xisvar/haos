@@ -1,7 +1,7 @@
 // Port of backend/haos/data/synthetic.py. All data is invented.
 import { Applicant, Band, Hall, Level, gauss, mulberry32 } from "./engine";
 
-const FACULTIES: Record<string, [string[], number]> = {
+export const FACULTIES: Record<string, [string[], number]> = {
   Arts: [["English", "History and Strategic Studies", "Linguistics", "Philosophy", "Creative Arts", "Foreign Languages"], 4],
   Education: [["Adult Education", "Arts and Social Sciences Education", "Science and Technology Education", "Educational Foundations", "Human Kinetics"], 4],
   Engineering: [["Civil Engineering", "Electrical Engineering", "Mechanical Engineering", "Chemical Engineering", "Computer Engineering", "Systems Engineering"], 5],
@@ -15,16 +15,16 @@ const FACULTIES: Record<string, [string[], number]> = {
   "Dental Sciences": [["Dentistry"], 6],
   Pharmacy: [["Pharmacy"], 5],
 };
-const CMUL = new Set(["Basic Medical Sciences", "Clinical Sciences", "Dental Sciences", "Pharmacy"]);
+export const CMUL = new Set(["Basic Medical Sciences", "Clinical Sciences", "Dental Sciences", "Pharmacy"]);
 const SIZE: Record<string, number> = { Arts: 9, Education: 9, Engineering: 13, "Environmental Sciences": 7, Law: 6, "Management Sciences": 13, Science: 15, "Social Sciences": 14, "Basic Medical Sciences": 4, "Clinical Sciences": 3, "Dental Sciences": 1, Pharmacy: 2 };
 // Illustrative commute bands relative to Akoka; a real deployment uses measured peak travel times per LGA.
-const LAGOS: Record<string, Band> = {
+export const LAGOS: Record<string, Band> = {
   "Lagos Mainland": "near", Shomolu: "near", Surulere: "near", Mushin: "middle", Kosofe: "middle", Ikeja: "middle", "Oshodi Isolo": "middle",
   "Lagos Island": "middle", "Eti Osa": "middle", Apapa: "middle", "Ajeromi Ifelodun": "middle", "Amuwo Odofin": "middle", Agege: "middle",
   "Ifako Ijaiye": "far", Alimosho: "far", Ikorodu: "far", Ojo: "far", Badagry: "far", Epe: "far", "Ibeju Lekki": "far",
 };
 const FINANCE_MIX: Record<Band, number[]> = { near: [0.3, 0.5, 0.2], middle: [0.25, 0.5, 0.25], far: [0.2, 0.5, 0.3], outside: [0.25, 0.48, 0.27] };
-const STATES = ["Ogun", "Oyo", "Osun", "Ondo", "Ekiti", "Kwara", "Edo", "Delta", "Anambra", "Imo", "Enugu", "Abia", "Rivers", "Akwa Ibom", "Kogi", "Benue", "FCT", "Kaduna", "Kano", "Plateau", "Niger", "Bayelsa"];
+export const STATES = ["Ogun", "Oyo", "Osun", "Ondo", "Ekiti", "Kwara", "Edo", "Delta", "Anambra", "Imo", "Enugu", "Abia", "Rivers", "Akwa Ibom", "Kogi", "Benue", "FCT", "Kaduna", "Kano", "Plateau", "Niger", "Bayelsa"];
 export const HALLS: Hall[] = [
   { id: "H01", name: "Lagoon Hall", gender: "M", campus: "main", capacity: 900, price: 60000 },
   { id: "H02", name: "Akoka Hall", gender: "M", campus: "main", capacity: 820, price: 60000 },
@@ -44,7 +44,7 @@ const FN_F = ["Adaeze", "Temitope", "Fatima", "Chiamaka", "Oluwaseun", "Zainab",
 const FN_M = ["Chinedu", "Oluwadamilare", "Ibrahim", "Emeka", "Babatunde", "Musa", "Tunde", "Ikenna", "Yusuf", "Segun", "Obinna", "Abdullahi", "Kelechi", "Femi", "Daniel", "Samuel", "Usman", "Gbenga"];
 const SUR = ["Adeyemi", "Okafor", "Bello", "Nwosu", "Ogunleye", "Abubakar", "Eze", "Balogun", "Okonkwo", "Lawal", "Adebayo", "Mohammed", "Chukwu", "Olawale", "Ibe", "Danjuma", "Akinola", "Obi", "Salami", "Etim"];
 
-export type Person = Applicant & { matric: string; name: string; home: string; applied: boolean };
+export type Person = Applicant & { matric: string; name: string; home: string; applied: boolean; password?: string; test_account?: boolean };
 
 export function generate(n = 35000, seed = 2026): Person[] {
   const rng = mulberry32(seed);
@@ -98,6 +98,6 @@ export function generate(n = 35000, seed = 2026): Person[] {
 }
 
 export function engineView(p: Person): Applicant {
-  const { matric: _m, name: _n, home: _h, applied: _a, ...rest } = p;
+  const { matric: _m, name: _n, home: _h, applied: _a, password: _p, test_account: _t, ...rest } = p;
   return rest;
 }

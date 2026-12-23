@@ -1,11 +1,16 @@
 // In-browser stand-in for the FastAPI backend, so the whole product runs as one static page.
 // It mirrors the routes in backend/haos/api and keeps state in memory until the page reloads.
 import {
-  Applicant, Explanation, FINANCE_LABELS, GROUP_LABELS, Hall, LOCATION_LABELS, Policy, ROUTE_LABELS, allocate, commit, evaluate, groupOf,
+  Applicant, Band, Explanation, FINANCE_LABELS, GROUP_LABELS, Hall, LOCATION_LABELS, Policy, ROUTE_LABELS, allocate, commit, evaluate, groupOf,
   makePolicy, mulberry32, newSeed, policyHash, presetPolicies, validatePolicy,
 } from "./engine";
 import { sha256 } from "./sha256";
-import { HALLS, Person, engineView, generate } from "./synthetic";
+import { CMUL, FACULTIES, HALLS, LAGOS, Person, STATES, engineView, generate } from "./synthetic";
+
+// Test credentials, the same as the full app's defaults.
+const ADMIN_PASSWORD = "Affairs2026";
+const HALL_PASSWORD = "Hall2026";
+const STUDENT_PASSWORD = "Student2026";
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 
@@ -266,8 +271,71 @@ export async function handle(method: string, url: string, body: any, token: stri
     }
     throw new HttpError(400, "Role must be admin, student or hall");
   }
+  if (is("POST", "auth", "login")) {
+    const wrong = new HttpError(401, "That username and password do not match. Check the test accounts listed on this page.");
+    const user = String(body.username ?? "").trim();
+    if (body.role === "admin") {
+      if (user.toLowerCase() !== "affairs" || body.password !== ADMIN_PASSWORD) throw wrong;
+      return { token: "admin|student.affairs", role: "admin" };
+    }
+    if (body.role === "hall") {
+      if (user.toLowerCase() !== "hall" || body.password !== HALL_PASSWORD) throw wrong;
+      if (!hallById.has(body.hall_id)) throw new HttpError(400, "Choose the hall you are working at");
+      return { token: `hall|${body.hall_id}`, role: "hall" };
+    }
+    if (body.role === "student") {
+      const a = byMatric.get(user);
+      if (!a || body.password !== (a.password ?? STUDENT_PASSWORD)) throw new HttpError(401, "That matric number and password do not match");
+      return { token: `student|${a.id}`, role: "student", name: a.name };
+    }
+    throw new HttpError(400, "Role must be admin, student or hall");
+  }
+  if (is("GET", "auth", "register-options")) {
+    return {
+      faculties: Object.entries(FACULTIES).map(([name, [departments, years]]) => ({ name, departments, years, campus: CMUL.has(name) ? "cmul" : "main" })),
+      lagos_lgas: Object.entries(LAGOS).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, band]) => ({ name, band })),
+      states: [...STATES].sort(),
+      applications_open: !currentRun(),
+      default_student_password: STUDENT_PASSWORD,
+    };
+  }
+  if (is("POST", "auth", "register")) {
+    const b = body;
+    if (!b.name || String(b.name).trim().length < 3) throw new HttpError(400, "Enter the student's full name");
+    if (!b.password || String(b.password).length < 6) throw new HttpError(400, "Choose a password of at least 6 characters");
+    if (!["F", "M"].includes(b.gender)) throw new HttpError(400, "Choose female or male");
+    const fac = FACULTIES[b.faculty];
+    if (!fac) throw new HttpError(400, "Choose a faculty from the list");
+    const [depts, years] = fac;
+    if (!depts.includes(b.department)) throw new HttpError(400, "Choose a department in that faculty");
+    const level = Number(b.level);
+    if (!(level >= 100 && level <= years * 100 && level % 100 === 0)) throw new HttpError(400, `Level must be between 100 and ${years * 100} for this programme`);
+    const isNew = level === 100;
+    if (!isNew && (b.cgpa === null || b.cgpa === undefined || b.cgpa === "")) throw new HttpError(400, "Returning students need a CGPA");
+    let band: Band;
+    if (LAGOS[b.home]) band = LAGOS[b.home];
+    else if (STATES.includes(b.home)) band = "outside";
+    else throw new HttpError(400, "Choose a Lagos LGA or a state from the list");
+    if (!["lower", "some", "high"].includes(b.finance_level)) throw new HttpError(400, "Choose a financial need level");
+    const n = people.filter((p) => p.test_account).length + 1;
+    const pad = (x: number, w: number) => String(x).padStart(w, "0");
+    const p: Person = {
+      id: `T${pad(n, 6)}`, matric: `99${pad(n, 7)}`, name: String(b.name).trim(), home: b.home, gender: b.gender,
+      campus: CMUL.has(b.faculty) ? "cmul" : "main", faculty: b.faculty, department: b.department, level, new_entrant: isNew,
+      final_year: level === years * 100, location_band: band, finance_level: b.finance_level,
+      cgpa: isNew ? null : Math.round(Number(b.cgpa) * 100) / 100, welfare: !!b.welfare, rep: !!b.rep && !isNew,
+      registered: true, within_duration: true, sanction_sessions_ago: null, excluded_hostel: false, hall_prefs: [], accept_any_hall: true,
+      applied: false, password: String(b.password), test_account: true,
+    };
+    if (p.cgpa !== null && (p.cgpa < 0 || p.cgpa > 5)) throw new HttpError(400, "CGPA must be between 0 and 5");
+    people.push(p); byId.set(p.id, p); byMatric.set(p.matric, p);
+    log(`student:${p.id}`, "test_student_created", { matric: p.matric });
+    return { token: `student|${p.id}`, role: "student", name: p.name, matric: p.matric };
+  }
   if (is("GET", "auth", "demo-identities")) {
     const picks: any[] = [];
+    people.filter((p) => p.test_account).slice(-5).reverse().forEach((t) =>
+      picks.push({ label: "Test student you created", matric: t.matric, name: t.name, department: t.department, level: t.level, own_password: true }));
     const add = (label: string, a?: Person) => { if (a && !picks.some((p) => p.matric === a.matric)) picks.push({ label, matric: a.matric, name: a.name, department: a.department, level: a.level }); };
     if (executedRun()) {
       for (const [st, label] of [["offered", "Has an open offer"], ["accepted", "Accepted, not yet arrived"], ["checked_in", "Checked in"], ["released", "Released a bed"]]) {
