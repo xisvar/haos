@@ -11,7 +11,11 @@ from typing import Optional
 
 GENDERS = ("F", "M")
 CAMPUSES = ("main", "cmul")
-# Level groups inside a campus. CMUL forms its own group.
+# Where the student lives during term, from the locked registration address.
+LOCATION_BANDS = ("near", "middle", "far", "outside")
+# Financial need level from the financial signals collected at application.
+FINANCE_LEVELS = ("lower", "some", "high")
+# Level groups. CMUL forms its own group.
 GROUP_NEW = "new"            # 100 level and Direct Entry new entrants
 GROUP_CONTINUING = "continuing"
 GROUP_FINAL = "final"
@@ -28,17 +32,23 @@ class Applicant:
     level: int                      # 100 to 600
     new_entrant: bool               # first session at the university
     final_year: bool
-    merit_raw: float                # CGPA for returning students, admission aggregate for new entrants
-    region_band: float              # 0 to 1, from home LGA or state (1 = outside Lagos)
-    financial_tier: float = 0.0     # 0, 0.5 (verified external signal) or 1 (welfare case)
+    location_band: str              # one of LOCATION_BANDS
+    finance_level: str              # one of FINANCE_LEVELS
+    cgpa: Optional[float] = None    # None for new entrants, who have no CGPA yet
+    welfare: bool = False           # circumstances confirmed by the welfare unit
+    rep: bool = False               # verified student representative
     registered: bool = True
     within_duration: bool = True
     sanction_sessions_ago: Optional[int] = None   # None means no sanction on record
     excluded_hostel: bool = False
-    standing_ok: bool = True
-    pools: list[str] = field(default_factory=list)   # verified reserved pool memberships
     hall_prefs: list[str] = field(default_factory=list)
     accept_any_hall: bool = True
+
+    def __post_init__(self):
+        if self.location_band not in LOCATION_BANDS:
+            raise ValueError(f"unknown location band {self.location_band!r}")
+        if self.finance_level not in FINANCE_LEVELS:
+            raise ValueError(f"unknown finance level {self.finance_level!r}")
 
     @property
     def group(self) -> str:
@@ -55,11 +65,10 @@ class Applicant:
         return {
             "id": self.id, "gender": self.gender, "campus": self.campus, "faculty": self.faculty,
             "department": self.department, "level": self.level, "new_entrant": self.new_entrant,
-            "final_year": self.final_year, "merit_raw": self.merit_raw, "region_band": self.region_band,
-            "financial_tier": self.financial_tier, "registered": self.registered,
+            "final_year": self.final_year, "location_band": self.location_band, "finance_level": self.finance_level,
+            "cgpa": self.cgpa, "welfare": self.welfare, "rep": self.rep, "registered": self.registered,
             "within_duration": self.within_duration, "sanction_sessions_ago": self.sanction_sessions_ago,
-            "excluded_hostel": self.excluded_hostel, "standing_ok": self.standing_ok,
-            "pools": sorted(self.pools), "hall_prefs": list(self.hall_prefs),
+            "excluded_hostel": self.excluded_hostel, "hall_prefs": list(self.hall_prefs),
             "accept_any_hall": self.accept_any_hall,
         }
 
@@ -81,21 +90,21 @@ class Hall:
 class Explanation:
     """Everything an applicant is entitled to see about their own outcome."""
     applicant_id: str
-    status: str                     # "allocated", "waitlisted", "ineligible"
+    status: str                     # "allocated", "squatter", "waitlisted", "ineligible"
     reasons: list[str] = field(default_factory=list)
     segment: Optional[str] = None   # gender and campus, for example "F/main"
-    cohort: Optional[str] = None    # for example "F/main/continuing"
-    route: Optional[str] = None     # "pool:medical", "guaranteed", "lottery_won", "lottery_lost", "below_lottery", "spillover"
-    merit_pct: Optional[float] = None
-    need_index: Optional[float] = None
-    need_pct: Optional[float] = None
-    priority: Optional[float] = None
-    rank_in_cohort: Optional[int] = None
-    cohort_size: Optional[int] = None
-    cohort_capacity: Optional[int] = None
-    guaranteed_cutoff: Optional[float] = None
+    group: Optional[str] = None     # new, continuing, final or cmul
+    route: Optional[str] = None     # "reps_pool", "cohort_share", "draw", "squatter", "waitlist"
+    location_band: Optional[str] = None
+    finance_level: Optional[str] = None
+    welfare: bool = False
+    entries: Optional[int] = None
     ticket: Optional[str] = None
-    hall_id: Optional[str] = None
+    draw_key: Optional[float] = None
+    draw_position: Optional[int] = None    # place in the segment's draw order, 1 is first
+    segment_eligible: Optional[int] = None
+    segment_beds: Optional[int] = None
+    hall_id: Optional[str] = None           # bed hall, or squatter hall for a squatter place
     outside_preferences: bool = False
     waitlist_position: Optional[int] = None
 
@@ -104,25 +113,29 @@ class Explanation:
 
 
 @dataclass
-class CohortReport:
-    cohort: str
-    applicants: int
-    capacity: int
-    guaranteed: int
-    lottery_entrants: int
-    lottery_winners: int
-    spillover_in: int
-    guaranteed_cutoff: Optional[float]
-    lottery_floor: Optional[float]
+class SegmentReport:
+    segment: str
+    beds: int
+    eligible: int
+    average_entries: Optional[float]
+    reps_capacity: int
+    reps_members: int
+    reps_allocated: int
+    cohort_shares: dict[str, dict]          # group to capacity and allocated
+    draw_allocated: int
+    squatter_capacity: int
+    squatters: int
+    waitlisted: int
+    last_bed_position: Optional[int]        # draw position of the last student given a bed
 
 
 @dataclass
 class AllocationResult:
     explanations: dict[str, Explanation]
-    hall_assignments: dict[str, str]             # applicant id to hall id
-    waitlists: dict[str, list[str]]              # segment to ordered applicant ids
-    cohorts: list[CohortReport]
-    pools: dict[str, dict]                       # pool report per segment
+    hall_assignments: dict[str, str]             # applicant id to hall id, beds only
+    squatter_assignments: dict[str, str]         # applicant id to hall id, squatter places
+    waitlists: dict[str, list[str]]              # segment to ordered applicant ids, squatters first
+    segments: list[SegmentReport]
     manifest: dict
 
     @property

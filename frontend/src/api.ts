@@ -46,6 +46,12 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T;
 }
 
+export async function login(role: Role, username: string, password: string, hall_id?: string) {
+  const r = await api<{ token: string }>("/api/auth/login", { body: { role, username, password, hall_id } });
+  setToken(role, r.token);
+  return r;
+}
+
 export async function signIn(role: Role, subject?: string) {
   const r = await api<{ token: string }>("/api/auth/demo", { body: { role, subject } });
   setToken(role, r.token);

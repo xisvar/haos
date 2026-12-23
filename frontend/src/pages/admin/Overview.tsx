@@ -39,16 +39,24 @@ export default function Overview() {
 
       {data.run?.status === "executed" && (
         <>
-          <div className="grid g4">
-            <div className="panel"><Figure value={int(checkedIn)} label={`checked in, ${pct(checkedIn / data.beds)} of beds`} /></div>
-            <div className="panel"><Figure value={int((s.accepted ?? 0) + (s.offered ?? 0))} label="offers awaiting acceptance or arrival" /></div>
-            <div className="panel"><Figure value={int(data.offers.reoffers)} label="beds reoffered after lapse, release or revocation" /></div>
-            <div className="panel"><Figure value={int(data.waiting)} label="students still on waitlists" /></div>
-          </div>
-          <div className="grid g3 section" style={{ marginTop: 16 }}>
-            <div className="panel"><Figure value={int(data.pending_audits)} label={<Link to="/admin/integrity">audits waiting for hall officers</Link>} /></div>
-            <div className="panel"><Figure value={int(data.open_cases)} label={<Link to="/admin/integrity">open integrity cases</Link>} /></div>
-            <div className="panel"><Figure value={int(data.open_appeals)} label={<Link to="/admin/integrity">open data appeals</Link>} /></div>
+          <div className="grid" style={{ gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)" }}>
+            <div className="panel stack">
+              <h2>Occupancy</h2>
+              <div className="figures">
+                <Figure value={int(checkedIn)} label={`checked in, ${pct(checkedIn / data.beds)} of beds`} />
+                <Figure value={int((s.accepted ?? 0) + (s.offered ?? 0))} label="offers awaiting acceptance or arrival" />
+                <Figure value={int(data.offers.reoffers)} label="beds reoffered after lapse, release or revocation" />
+                <Figure value={int(data.waiting)} label="students on the waiting list, squatters first" />
+              </div>
+            </div>
+            <div className="panel stack">
+              <h2>Needs attention</h2>
+              <ul className="list-plain">
+                <li><Link to="/admin/integrity"><b className="num">{int(data.pending_audits)}</b> audits waiting for hall officers</Link></li>
+                <li><Link to="/admin/integrity"><b className="num">{int(data.open_cases)}</b> open integrity cases</Link></li>
+                <li><Link to="/admin/integrity"><b className="num">{int(data.open_appeals)}</b> open data appeals</Link></li>
+              </ul>
+            </div>
           </div>
         </>
       )}

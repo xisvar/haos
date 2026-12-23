@@ -32,21 +32,17 @@ FACULTY_SIZE = {
     "Management Sciences": 13, "Science": 15, "Social Sciences": 14,
     "Basic Medical Sciences": 4, "Clinical Sciences": 3, "Dental Sciences": 1, "Pharmacy": 2,
 }
-# Admission aggregate means differ by department demand; this is why merit is a percentile inside the department.
-FACULTY_AGG_MEAN = {
-    "Arts": 61, "Education": 57, "Engineering": 72, "Environmental Sciences": 66, "Law": 74,
-    "Management Sciences": 68, "Science": 65, "Social Sciences": 68,
-    "Basic Medical Sciences": 74, "Clinical Sciences": 82, "Dental Sciences": 79, "Pharmacy": 77,
-}
-
-# Illustrative commute bands relative to Akoka.
+# Illustrative commute bands relative to Akoka. A real deployment replaces these with
+# measured peak travel times for each LGA.
 LAGOS_LGAS = {
-    "Lagos Mainland": 0.1, "Shomolu": 0.1, "Surulere": 0.1, "Mushin": 0.4, "Kosofe": 0.4,
-    "Ikeja": 0.4, "Oshodi Isolo": 0.4, "Lagos Island": 0.4, "Eti Osa": 0.4, "Apapa": 0.4,
-    "Ajeromi Ifelodun": 0.4, "Amuwo Odofin": 0.4, "Agege": 0.4, "Ifako Ijaiye": 0.7,
-    "Alimosho": 0.7, "Ikorodu": 0.7, "Ojo": 0.7, "Badagry": 0.7, "Epe": 0.7, "Ibeju Lekki": 0.7,
+    "Lagos Mainland": "near", "Shomolu": "near", "Surulere": "near", "Mushin": "middle", "Kosofe": "middle",
+    "Ikeja": "middle", "Oshodi Isolo": "middle", "Lagos Island": "middle", "Eti Osa": "middle", "Apapa": "middle",
+    "Ajeromi Ifelodun": "middle", "Amuwo Odofin": "middle", "Agege": "middle", "Ifako Ijaiye": "far",
+    "Alimosho": "far", "Ikorodu": "far", "Ojo": "far", "Badagry": "far", "Epe": "far", "Ibeju Lekki": "far",
 }
-LAGOS_WEIGHT = {k: (5 if v == 0.1 else 4 if v == 0.4 else 3) for k, v in LAGOS_LGAS.items()}
+LAGOS_WEIGHT = {k: (5 if v == "near" else 4 if v == "middle" else 3) for k, v in LAGOS_LGAS.items()}
+# Share of students at each financial level, by location band. Illustrative.
+FINANCE_MIX = {"near": (0.30, 0.50, 0.20), "middle": (0.25, 0.50, 0.25), "far": (0.20, 0.50, 0.30), "outside": (0.25, 0.48, 0.27)}
 OTHER_STATES = ["Ogun", "Oyo", "Osun", "Ondo", "Ekiti", "Kwara", "Edo", "Delta", "Anambra", "Imo", "Enugu",
                 "Abia", "Rivers", "Akwa Ibom", "Kogi", "Benue", "FCT", "Kaduna", "Kano", "Plateau", "Niger", "Bayelsa"]
 
@@ -110,29 +106,18 @@ def generate(n: int = 35000, seed: int = 2026) -> list[Person]:
             new = False
             level = rng.choice([l for l in range(200, duration * 100 + 1, 100)])
         final = (not new) and level == duration * 100
-        # Home region
+        # Term address, recorded at registration and locked
         if rng.random() < 0.46:
             home = rng.choices(lagos, lagos_w)[0]
             band = LAGOS_LGAS[home]
         else:
             home = rng.choice(OTHER_STATES)
-            band = 1.0
-        # Merit
-        if new:
-            merit = max(40.0, min(98.0, rng.gauss(FACULTY_AGG_MEAN[fac], 6)))
-        else:
-            merit = max(1.0, min(5.0, rng.gauss(3.25, 0.7)))
-        # Financial signal, mildly more common outside central Lagos
-        p_fin = 0.24 if band >= 0.7 else 0.18
-        fr = rng.random()
-        fin = 1.0 if fr < p_fin * 0.3 else 0.5 if fr < p_fin else 0.0
-        pools = []
-        if rng.random() < 0.012:
-            pools.append("medical")
-        if rng.random() < 0.007:
-            pools.append("international")
-            band = 1.0
-            home = "Outside Nigeria"
+            band = "outside"
+        # CGPA for returning students only
+        cgpa = None if new else round(max(1.0, min(5.0, rng.gauss(3.55, 0.52))), 2)
+        fin = rng.choices(("lower", "some", "high"), FINANCE_MIX[band])[0]
+        welfare = rng.random() < 0.01
+        rep = (not new) and rng.random() < 0.015
         sanction = None
         if rng.random() < 0.012:
             sanction = rng.choice([0, 1, 2, 3])
@@ -154,15 +139,15 @@ def generate(n: int = 35000, seed: int = 2026) -> list[Person]:
             level=level,
             new_entrant=new,
             final_year=final,
-            merit_raw=round(merit, 2),
-            region_band=band,
-            financial_tier=fin,
+            location_band=band,
+            finance_level=fin,
+            cgpa=cgpa,
+            welfare=welfare,
+            rep=rep,
             registered=rng.random() > 0.03,
             within_duration=rng.random() > 0.035,
             sanction_sessions_ago=sanction,
             excluded_hostel=rng.random() < 0.015,
-            standing_ok=merit >= 1.5 if not new else True,
-            pools=pools,
             hall_prefs=prefs,
             accept_any_hall=rng.random() < 0.75,
         )

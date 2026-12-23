@@ -7,23 +7,16 @@ from typing import Optional
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..engine.simulate import FIN_LABELS, region_label
+from ..engine.labels import FINANCE_LABELS, GROUP_LABELS, LOCATION_LABELS, ROUTE_LABELS
 from .orm import ApplicantRow, BedRow, HallRow, OfferRow, OutcomeRow, RunRow
 
-GROUP_LABELS = {"new": "New entrants", "continuing": "Continuing", "final": "Final year", "cmul": "College of Medicine"}
-ROUTE_LABELS = {
-    "guaranteed": "Guaranteed band (priority)",
-    "lottery_won": "Won the lottery band",
-    "lottery_lost": "Entered the lottery band and was not drawn",
-    "below_lottery": "Priority below the lottery band",
-    "spillover": "Allocated from unused beds in another cohort",
-}
 REASON_LABELS = {
     "not_registered": "Course registration for this session is not complete",
     "beyond_programme_duration": "Beyond the regular duration of the programme",
     "recent_serious_sanction": "A serious disciplinary sanction in a recent session",
     "resident_in_excluded_hostel": "Already resident in an excluded private hostel on campus",
-    "below_academic_standing": "Below the minimum academic standing set for this session",
+    "below_academic_threshold": "CGPA below the academic threshold set for this session",
+    "no_cgpa_record": "No CGPA on record for a returning student",
     "no_halls_for_segment": "No halls serve this gender and campus",
 }
 
@@ -55,13 +48,15 @@ def offer_view(db: Session, o: OfferRow, halls: Optional[dict] = None, with_tag:
 def explanation_view(e: dict, halls: dict) -> dict:
     out = dict(e)
     out["route_label"] = ROUTE_LABELS.get(e.get("route") or "", None)
-    if (e.get("route") or "").startswith("pool:"):
-        out["route_label"] = f"Reserved pool: {e['route'].split(':', 1)[1]}"
     out["reason_labels"] = [REASON_LABELS.get(r, r.replace("_", " ")) for r in e.get("reasons", [])]
     out["hall_name"] = halls[e["hall_id"]].name if e.get("hall_id") else None
-    if e.get("cohort"):
-        g, c, grp = e["cohort"].split("/")
-        out["cohort_label"] = f"{'Women' if g == 'F' else 'Men'}, {'main campus' if c == 'main' else 'Idi Araba'}, {GROUP_LABELS[grp].lower()}"
+    out["location_label"] = LOCATION_LABELS.get(e.get("location_band") or "", None)
+    out["finance_label"] = FINANCE_LABELS.get(e.get("finance_level") or "", None)
+    if e.get("segment"):
+        g, c = e["segment"].split("/")
+        out["segment_label"] = f"{'Women' if g == 'F' else 'Men'}, {'main campus' if c == 'main' else 'Idi Araba'}"
+    if e.get("group"):
+        out["group_label"] = GROUP_LABELS[e["group"]]
     return out
 
 
@@ -73,22 +68,20 @@ def outcome_aggregates(db: Session, run: RunRow) -> dict:
         return _agg_cache[run.id]
     rows = db.execute(
         select(OutcomeRow.status, ApplicantRow.gender, ApplicantRow.campus, ApplicantRow.new_entrant,
-               ApplicantRow.final_year, ApplicantRow.region_band, ApplicantRow.financial_tier, ApplicantRow.faculty)
+               ApplicantRow.final_year, ApplicantRow.location_band, ApplicantRow.finance_level, ApplicantRow.faculty)
         .join(ApplicantRow, ApplicantRow.id == OutcomeRow.applicant_id)
         .where(OutcomeRow.run_id == run.id)
     ).all()
-    groups: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
+    groups: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))
     status_counts: dict[str, int] = defaultdict(int)
     for st, g, campus, new, final, band, fin, fac in rows:
         status_counts[st] += 1
-        if st == "ineligible":
-            continue
         grp = "cmul" if campus == "cmul" else "new" if new else "final" if final else "continuing"
         keys = {
             "gender": "Women" if g == "F" else "Men",
             "cohort": GROUP_LABELS[grp],
-            "region": region_label(band),
-            "financial": FIN_LABELS.get(fin, str(fin)),
+            "location": LOCATION_LABELS.get(band, band),
+            "finance": FINANCE_LABELS.get(fin, fin),
             "faculty": fac,
         }
         for dim, k in keys.items():
@@ -96,10 +89,12 @@ def outcome_aggregates(db: Session, run: RunRow) -> dict:
             cell[0] += 1
             if st == "allocated":
                 cell[1] += 1
+            elif st == "squatter":
+                cell[2] += 1
     out = {
         "status_counts": dict(status_counts),
         "breakdowns": {
-            dim: [{"group": k, "applicants": v[0], "allocated": v[1], "rate": round(v[1] / v[0], 4) if v[0] else 0}
+            dim: [{"group": k, "applicants": v[0], "allocated": v[1], "squatters": v[2], "rate": round(v[1] / v[0], 4) if v[0] else 0}
                   for k, v in sorted(d.items())]
             for dim, d in groups.items()
         },

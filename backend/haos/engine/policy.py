@@ -1,7 +1,7 @@
 """Allocation policy: every number the committee controls lives here.
 
-Changing a weight, share or pool size is a policy change, never a code
-change. A policy is frozen and hashed before applications open.
+Changing the threshold, the grid, a share or a fee rule is a policy change,
+never a code change. A policy is frozen and hashed before applications open.
 """
 from __future__ import annotations
 
@@ -9,49 +9,76 @@ import hashlib
 import json
 from typing import Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from .models import FINANCE_LEVELS, LOCATION_BANDS
 
 
 class Gates(BaseModel):
     require_registration: bool = True
     require_within_duration: bool = True
-    sanction_lookback_sessions: int = Field(2, ge=0, description="0 switches the gate off")
     exclude_private_hostel_residents: bool = True
-    require_academic_standing: bool = False
+    min_cgpa: Optional[float] = Field(3.0, ge=0, le=5, description="Academic threshold for returning students; null switches it off")
+    freshers_exempt: bool = Field(True, description="New entrants have no CGPA yet and count as meeting the threshold")
+    sanction_lookback_sessions: int = Field(0, ge=0, description="Sanctions are a later feature; 0 switches the gate off")
 
 
-class Pool(BaseModel):
-    id: str
-    label: str
-    share_of_beds: float = Field(ge=0, le=0.2)
-    enabled: bool = True
+def _default_grid() -> dict[str, dict[str, int]]:
+    # Rows: where the student lives during term. Columns: financial need.
+    return {
+        "near": {"lower": 1, "some": 1, "high": 2},
+        "middle": {"lower": 1, "some": 2, "high": 3},
+        "far": {"lower": 2, "some": 3, "high": 4},
+        "outside": {"lower": 3, "some": 4, "high": 5},
+    }
 
 
-class Weights(BaseModel):
-    merit: float = Field(0.5, ge=0)
-    need: float = Field(0.5, ge=0)
-    need_region: float = Field(0.6, ge=0)
-    need_financial: float = Field(0.4, ge=0)
+class NeedGrid(BaseModel):
+    entries: dict[str, dict[str, int]] = Field(default_factory=_default_grid)
+    welfare_extra_entries: int = Field(1, ge=0, le=5, description="A confirmed welfare case moves to high need and gains this many entries")
 
-    @model_validator(mode="after")
-    def _nonzero(self):
-        if self.merit + self.need <= 0:
-            raise ValueError("merit and need weights cannot both be zero")
-        if self.need > 0 and self.need_region + self.need_financial <= 0:
-            raise ValueError("need components cannot both be zero when need has weight")
-        return self
+    @field_validator("entries")
+    @classmethod
+    def _complete(cls, v):
+        for band in LOCATION_BANDS:
+            if band not in v:
+                raise ValueError(f"grid is missing the {band} row")
+            for level in FINANCE_LEVELS:
+                n = v[band].get(level)
+                if not isinstance(n, int) or not 1 <= n <= 10:
+                    raise ValueError(f"grid cell {band}/{level} must be a whole number from 1 to 10")
+        return {b: {f: v[b][f] for f in FINANCE_LEVELS} for b in LOCATION_BANDS}
+
+    def entries_for(self, band: str, level: str, welfare: bool) -> int:
+        if welfare:
+            return self.entries[band]["high"] + self.welfare_extra_entries
+        return self.entries[band][level]
 
 
-class Bands(BaseModel):
-    guaranteed_share: float = Field(0.5, ge=0, le=1, description="g: share of cohort capacity given by priority alone")
-    lottery_depth: Optional[float] = Field(2.0, ge=1, description="L: lottery covers ranks up to L times capacity; null means everyone")
+class Reps(BaseModel):
+    share_of_beds: float = Field(0.01, ge=0, le=0.05, description="Beds drawn first among verified reps; reps who miss out stay in the general draw")
 
 
 class Cohorts(BaseModel):
-    mode: str = Field("fixed", pattern="^(fixed|proportional)$")
-    # Shares of a main campus segment's general beds. CMUL halls serve only the CMUL group.
-    shares: dict[str, float] = Field(default_factory=lambda: {"new": 0.30, "continuing": 0.45, "final": 0.25})
-    min_department_size: int = Field(20, ge=1)
+    # Optional reserved shares for new entrants or final year students, drawn among their own applicants.
+    # Anyone not reached in a share stays in the general draw, and unused share beds return to it.
+    shares: dict[str, float] = Field(default_factory=dict)
+
+    @field_validator("shares")
+    @classmethod
+    def _valid(cls, v):
+        for g, s in v.items():
+            if g not in ("new", "final"):
+                raise ValueError("cohort shares can be set for new or final only")
+            if not 0 <= s <= 0.6:
+                raise ValueError("a cohort share must be between 0 and 0.6")
+        if sum(v.values()) > 0.8:
+            raise ValueError("cohort shares cannot take more than 80% of beds")
+        return v
+
+
+class Squatters(BaseModel):
+    share_of_beds: float = Field(0.5, ge=0, le=1, description="Registered squatter places as a share of bed capacity: 4 in a room of 8 is 0.5")
 
 
 class Occupancy(BaseModel):
@@ -65,23 +92,19 @@ class Occupancy(BaseModel):
 
 class Policy(BaseModel):
     name: str
-    version: str = "1"
+    version: str = "3"
     description: str = ""
     gates: Gates = Field(default_factory=Gates)
-    pools: list[Pool] = Field(default_factory=list)
-    weights: Weights = Field(default_factory=Weights)
-    bands: Bands = Field(default_factory=Bands)
+    grid: NeedGrid = Field(default_factory=NeedGrid)
+    reps: Reps = Field(default_factory=Reps)
     cohorts: Cohorts = Field(default_factory=Cohorts)
+    squatters: Squatters = Field(default_factory=Squatters)
     occupancy: Occupancy = Field(default_factory=Occupancy)
 
     @model_validator(mode="after")
-    def _pool_total(self):
-        total = sum(p.share_of_beds for p in self.pools if p.enabled)
-        if total > 0.25:
-            raise ValueError("reserved pools cannot take more than 25% of beds")
-        ids = [p.id for p in self.pools]
-        if len(ids) != len(set(ids)):
-            raise ValueError("pool ids must be unique")
+    def _shares_fit(self):
+        if self.reps.share_of_beds + sum(self.cohorts.shares.values()) > 0.85:
+            raise ValueError("reps and cohort shares together cannot take more than 85% of beds")
         return self
 
     def canonical_json(self) -> str:
@@ -91,49 +114,44 @@ class Policy(BaseModel):
         return hashlib.sha256(self.canonical_json().encode()).hexdigest()
 
 
+def _flat_grid(n: int = 1) -> dict:
+    return {b: {f: n for f in FINANCE_LEVELS} for b in LOCATION_BANDS}
+
+
 # Presets used by the simulator and the seed data. They exist to make
 # trade offs visible to a committee; none of them is a recommendation.
 def preset_policies() -> list[Policy]:
-    standard_pools = [
-        Pool(id="medical", label="Medical and disability need", share_of_beds=0.02),
-        Pool(id="international", label="International students", share_of_beds=0.01),
-        Pool(id="discretion", label="Discretion (capped, logged)", share_of_beds=0.015),
-    ]
     return [
         Policy(
             name="Current ballot",
-            description="Random draw among eligible applicants, as UNILAG runs it today. No pools, no priority.",
-            pools=[],
-            weights=Weights(merit=0.5, need=0.5),
-            bands=Bands(guaranteed_share=0.0, lottery_depth=None),
-            cohorts=Cohorts(mode="proportional"),
+            description="Random draw with one entry each, as UNILAG runs it today. No academic threshold, no reps pool, no squatter places.",
+            gates=Gates(min_cgpa=None),
+            grid=NeedGrid(entries=_flat_grid(1), welfare_extra_entries=0),
+            reps=Reps(share_of_beds=0),
+            squatters=Squatters(share_of_beds=0),
         ),
         Policy(
-            name="HAOS balanced",
-            description="Equal weight on merit and need. Half of each cohort's beds by priority, the rest by lottery among the next applicants.",
-            pools=standard_pools,
-            weights=Weights(merit=0.5, need=0.5, need_region=0.6, need_financial=0.4),
-            bands=Bands(guaranteed_share=0.5, lottery_depth=2.0),
+            name="HAOS v3",
+            description="CGPA 3.0 threshold, need grid from 1 to 5 entries, a 1% reps pool and squatter places at half of bed capacity.",
         ),
         Policy(
-            name="Merit first",
-            description="Merit carries most of the weight and most beds go by priority.",
-            pools=standard_pools,
-            weights=Weights(merit=0.8, need=0.2),
-            bands=Bands(guaranteed_share=0.7, lottery_depth=1.6),
+            name="HAOS v3, threshold 2.5",
+            description="As HAOS v3 with the academic threshold lowered to 2.5.",
+            gates=Gates(min_cgpa=2.5),
         ),
         Policy(
-            name="Need first",
-            description="Need carries most of the weight, with region weighted above finances.",
-            pools=standard_pools,
-            weights=Weights(merit=0.3, need=0.7, need_region=0.6, need_financial=0.4),
-            bands=Bands(guaranteed_share=0.5, lottery_depth=2.0),
+            name="HAOS v3, steeper grid",
+            description="As HAOS v3 with a wider spread of entries, from 1 to 8, so high need students gain more.",
+            grid=NeedGrid(entries={
+                "near": {"lower": 1, "some": 1, "high": 3},
+                "middle": {"lower": 1, "some": 2, "high": 4},
+                "far": {"lower": 2, "some": 4, "high": 6},
+                "outside": {"lower": 3, "some": 5, "high": 8},
+            }),
         ),
         Policy(
-            name="Strict ranking",
-            description="Every bed by priority with no lottery, close to the v1 design. Shown for comparison.",
-            pools=standard_pools,
-            weights=Weights(merit=0.6, need=0.4),
-            bands=Bands(guaranteed_share=1.0, lottery_depth=1.0),
+            name="HAOS v3, year group shares",
+            description="As HAOS v3 with 25% of beds drawn among new entrants and 20% among final year students first.",
+            cohorts=Cohorts(shares={"new": 0.25, "final": 0.20}),
         ),
     ]

@@ -20,7 +20,7 @@ export default function Integrity() {
         <div className="spread">
           <h2>Audit rounds</h2>
           <button className="primary" disabled={!!busy} onClick={() => run("round", () => api("/api/admin/audits/round", { role: "admin", body: {} }), (r: any) => `Round ${r.round}: ${int(r.tasks)} beds sampled across ${Object.keys(r.per_hall).length} halls`).then(() => audits.reload())}>
-            Generate this week's audit sample
+            Generate this week’s audit sample
           </button>
         </div>
         <p className="small muted">A random sample of checked in beds per hall, drawn from a seed derived from the run, so officers cannot choose which rooms to visit. Officers record findings on the hall desk.</p>

@@ -1,11 +1,16 @@
 // In-browser stand-in for the FastAPI backend, so the whole product runs as one static page.
 // It mirrors the routes in backend/haos/api and keeps state in memory until the page reloads.
 import {
-  Applicant, Explanation, FIN_LABELS, Hall, Policy, allocate, commit, evaluate, groupOf, makePolicy,
-  mulberry32, newSeed, policyHash, presetPolicies, regionLabel, validatePolicy,
+  Applicant, Band, Explanation, FINANCE_LABELS, GROUP_LABELS, Hall, LOCATION_LABELS, Policy, ROUTE_LABELS, allocate, commit, evaluate, groupOf,
+  makePolicy, mulberry32, newSeed, policyHash, presetPolicies, validatePolicy,
 } from "./engine";
 import { sha256 } from "./sha256";
-import { HALLS, Person, engineView, generate } from "./synthetic";
+import { CMUL, FACULTIES, HALLS, LAGOS, Person, STATES, engineView, generate } from "./synthetic";
+
+// Test credentials, the same as the full app's defaults.
+const ADMIN_PASSWORD = "Affairs2026";
+const HALL_PASSWORD = "Hall2026";
+const STUDENT_PASSWORD = "Student2026";
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 
@@ -21,7 +26,6 @@ type WL = { segment: string; position: number; applicant_id: string; status: "wa
 type Task = { id: number; round: number; hall_id: string; offer_id: number; status: "pending" | "done"; finding: string | null; note: string | null; created_at: number; recorded_at: number | null };
 type Case = { id: number; offer_id: number; applicant_id: string; kind: string; status: string; detail: string; opened_at: number; resolved_at: number | null; resolution_note: string | null };
 type Appeal = { id: number; applicant_id: string; field: string; message: string; status: string; response: string | null; created_at: number; due_at: number; resolved_at: number | null };
-type Disc = { id: number; applicant_id: string; category: string; reason: string; approver: string; created_at: number };
 type Log = { id: number; at: number; actor: string; action: string; payload: any; prev_hash: string; hash: string };
 
 const DAY = 86400000;
@@ -45,10 +49,9 @@ let offers: Offer[] = [];
 let tasks: Task[] = [];
 let cases: Case[] = [];
 let appeals: Appeal[] = [];
-let discretion: Disc[] = [];
 let logs: Log[] = [];
 let clockOffset = 0;
-let seq = { policy: 0, run: 0, offer: 0, task: 0, case: 0, appeal: 0, disc: 0, log: 0 };
+let seq = { policy: 0, run: 0, offer: 0, task: 0, case: 0, appeal: 0, log: 0 };
 let aggCache: any = null;
 
 const now = () => Math.floor((Date.now() + clockOffset * DAY) / 1000) * 1000;
@@ -87,20 +90,15 @@ const executedRun = () => [...runs].reverse().find((r) => r.status === "executed
 const policyOf = (run: Run) => policies.find((p) => p.id === run.policy_id)!.body;
 
 function engineInputs(): [Applicant[], Hall[]] {
-  const disc = new Set(discretion.map((d) => d.applicant_id));
-  return [people.filter((p) => p.applied).map((p) => engineView(p, disc.has(p.id) ? ["discretion"] : [])), halls];
+  return [people.filter((p) => p.applied).map((p) => engineView(p)), halls];
 }
 
 // ------------------------------------------------------------------ views
-const GROUP_LABELS: Record<string, string> = { new: "New entrants", continuing: "Continuing", final: "Final year", cmul: "College of Medicine" };
-const ROUTE_LABELS: Record<string, string> = {
-  guaranteed: "Guaranteed band (priority)", lottery_won: "Won the lottery band", lottery_lost: "Entered the lottery band and was not drawn",
-  below_lottery: "Priority below the lottery band", spillover: "Allocated from unused beds in another cohort",
-};
 const REASON_LABELS: Record<string, string> = {
   not_registered: "Course registration for this session is not complete", beyond_programme_duration: "Beyond the regular duration of the programme",
   recent_serious_sanction: "A serious disciplinary sanction in a recent session", resident_in_excluded_hostel: "Already resident in an excluded private hostel on campus",
-  below_academic_standing: "Below the minimum academic standing set for this session", no_halls_for_segment: "No halls serve this gender and campus",
+  below_academic_threshold: "CGPA below the academic threshold set for this session", no_cgpa_record: "No CGPA on record for a returning student",
+  no_halls_for_segment: "No halls serve this gender and campus",
 };
 const bedLabel = (b: Bed) => `Block ${b.block}, Room ${b.room}, Bed ${b.bed}`;
 
@@ -121,13 +119,16 @@ function offerView(o: Offer, withTag = false, withPerson = false) {
 
 function explanationView(e: Explanation) {
   const out: any = { ...e };
-  out.route_label = e.route?.startsWith("pool:") ? `Reserved pool: ${e.route.split(":")[1]}` : ROUTE_LABELS[e.route ?? ""] ?? null;
+  out.route_label = ROUTE_LABELS[e.route ?? ""] ?? null;
   out.reason_labels = e.reasons.map((r) => REASON_LABELS[r] ?? r.replaceAll("_", " "));
   out.hall_name = e.hall_id ? hallById.get(e.hall_id)!.name : null;
-  if (e.cohort) {
-    const [g, c, grp] = e.cohort.split("/");
-    out.cohort_label = `${g === "F" ? "Women" : "Men"}, ${c === "main" ? "main campus" : "Idi Araba"}, ${GROUP_LABELS[grp].toLowerCase()}`;
+  out.location_label = e.location_band ? LOCATION_LABELS[e.location_band] : null;
+  out.finance_label = e.finance_level ? FINANCE_LABELS[e.finance_level] : null;
+  if (e.segment) {
+    const [g, c] = e.segment.split("/");
+    out.segment_label = `${g === "F" ? "Women" : "Men"}, ${c === "main" ? "main campus" : "Idi Araba"}`;
   }
+  if (e.group) out.group_label = GROUP_LABELS[e.group];
   return out;
 }
 
@@ -145,25 +146,25 @@ function runView(r: Run) {
 
 function aggregates() {
   if (aggCache) return aggCache;
-  const groups: Record<string, Record<string, [number, number]>> = {};
+  const groups: Record<string, Record<string, [number, number, number]>> = {};
   const status_counts: Record<string, number> = {};
   for (const [aid, e] of outcomes) {
     status_counts[e.status] = (status_counts[e.status] ?? 0) + 1;
-    if (e.status === "ineligible") continue;
     const a = byId.get(aid)!;
     const keys: Record<string, string> = {
-      gender: a.gender === "F" ? "Women" : "Men", cohort: GROUP_LABELS[groupOf(a)], region: regionLabel(a.region_band),
-      financial: FIN_LABELS[String(a.financial_tier)], faculty: a.faculty,
+      gender: a.gender === "F" ? "Women" : "Men", cohort: GROUP_LABELS[groupOf(a)], location: LOCATION_LABELS[a.location_band],
+      finance: FINANCE_LABELS[a.finance_level], faculty: a.faculty,
     };
     for (const [dim, k] of Object.entries(keys)) {
-      const cell = ((groups[dim] ??= {})[k] ??= [0, 0]);
+      const cell = ((groups[dim] ??= {})[k] ??= [0, 0, 0]);
       cell[0]++;
       if (e.status === "allocated") cell[1]++;
+      else if (e.status === "squatter") cell[2]++;
     }
   }
   aggCache = {
     status_counts,
-    breakdowns: Object.fromEntries(Object.entries(groups).map(([dim, d]) => [dim, Object.keys(d).sort().map((k) => ({ group: k, applicants: d[k][0], allocated: d[k][1], rate: d[k][0] ? d[k][1] / d[k][0] : 0 }))])),
+    breakdowns: Object.fromEntries(Object.entries(groups).map(([dim, d]) => [dim, Object.keys(d).sort().map((k) => ({ group: k, applicants: d[k][0], allocated: d[k][1], squatters: d[k][2], rate: d[k][0] ? d[k][1] / d[k][0] : 0 }))])),
   };
   return aggCache;
 }
@@ -270,22 +271,88 @@ export async function handle(method: string, url: string, body: any, token: stri
     }
     throw new HttpError(400, "Role must be admin, student or hall");
   }
+  if (is("POST", "auth", "login")) {
+    const wrong = new HttpError(401, "That username and password do not match. Check the test accounts listed on this page.");
+    const user = String(body.username ?? "").trim();
+    if (body.role === "admin") {
+      if (user.toLowerCase() !== "affairs" || body.password !== ADMIN_PASSWORD) throw wrong;
+      return { token: "admin|student.affairs", role: "admin" };
+    }
+    if (body.role === "hall") {
+      if (user.toLowerCase() !== "hall" || body.password !== HALL_PASSWORD) throw wrong;
+      if (!hallById.has(body.hall_id)) throw new HttpError(400, "Choose the hall you are working at");
+      return { token: `hall|${body.hall_id}`, role: "hall" };
+    }
+    if (body.role === "student") {
+      const a = byMatric.get(user);
+      if (!a || body.password !== (a.password ?? STUDENT_PASSWORD)) throw new HttpError(401, "That matric number and password do not match");
+      return { token: `student|${a.id}`, role: "student", name: a.name };
+    }
+    throw new HttpError(400, "Role must be admin, student or hall");
+  }
+  if (is("GET", "auth", "register-options")) {
+    return {
+      faculties: Object.entries(FACULTIES).map(([name, [departments, years]]) => ({ name, departments, years, campus: CMUL.has(name) ? "cmul" : "main" })),
+      lagos_lgas: Object.entries(LAGOS).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, band]) => ({ name, band })),
+      states: [...STATES].sort(),
+      applications_open: !currentRun(),
+      default_student_password: STUDENT_PASSWORD,
+    };
+  }
+  if (is("POST", "auth", "register")) {
+    const b = body;
+    if (!b.name || String(b.name).trim().length < 3) throw new HttpError(400, "Enter the student's full name");
+    if (!b.password || String(b.password).length < 6) throw new HttpError(400, "Choose a password of at least 6 characters");
+    if (!["F", "M"].includes(b.gender)) throw new HttpError(400, "Choose female or male");
+    const fac = FACULTIES[b.faculty];
+    if (!fac) throw new HttpError(400, "Choose a faculty from the list");
+    const [depts, years] = fac;
+    if (!depts.includes(b.department)) throw new HttpError(400, "Choose a department in that faculty");
+    const level = Number(b.level);
+    if (!(level >= 100 && level <= years * 100 && level % 100 === 0)) throw new HttpError(400, `Level must be between 100 and ${years * 100} for this programme`);
+    const isNew = level === 100;
+    if (!isNew && (b.cgpa === null || b.cgpa === undefined || b.cgpa === "")) throw new HttpError(400, "Returning students need a CGPA");
+    let band: Band;
+    if (LAGOS[b.home]) band = LAGOS[b.home];
+    else if (STATES.includes(b.home)) band = "outside";
+    else throw new HttpError(400, "Choose a Lagos LGA or a state from the list");
+    if (!["lower", "some", "high"].includes(b.finance_level)) throw new HttpError(400, "Choose a financial need level");
+    const n = people.filter((p) => p.test_account).length + 1;
+    const pad = (x: number, w: number) => String(x).padStart(w, "0");
+    const p: Person = {
+      id: `T${pad(n, 6)}`, matric: `99${pad(n, 7)}`, name: String(b.name).trim(), home: b.home, gender: b.gender,
+      campus: CMUL.has(b.faculty) ? "cmul" : "main", faculty: b.faculty, department: b.department, level, new_entrant: isNew,
+      final_year: level === years * 100, location_band: band, finance_level: b.finance_level,
+      cgpa: isNew ? null : Math.round(Number(b.cgpa) * 100) / 100, welfare: !!b.welfare, rep: !!b.rep && !isNew,
+      registered: true, within_duration: true, sanction_sessions_ago: null, excluded_hostel: false, hall_prefs: [], accept_any_hall: true,
+      applied: false, password: String(b.password), test_account: true,
+    };
+    if (p.cgpa !== null && (p.cgpa < 0 || p.cgpa > 5)) throw new HttpError(400, "CGPA must be between 0 and 5");
+    people.push(p); byId.set(p.id, p); byMatric.set(p.matric, p);
+    log(`student:${p.id}`, "test_student_created", { matric: p.matric });
+    return { token: `student|${p.id}`, role: "student", name: p.name, matric: p.matric };
+  }
   if (is("GET", "auth", "demo-identities")) {
     const picks: any[] = [];
+    people.filter((p) => p.test_account).slice(-5).reverse().forEach((t) =>
+      picks.push({ label: "Test student you created", matric: t.matric, name: t.name, department: t.department, level: t.level, own_password: true }));
     const add = (label: string, a?: Person) => { if (a && !picks.some((p) => p.matric === a.matric)) picks.push({ label, matric: a.matric, name: a.name, department: a.department, level: a.level }); };
     if (executedRun()) {
       for (const [st, label] of [["offered", "Has an open offer"], ["accepted", "Accepted, not yet arrived"], ["checked_in", "Checked in"], ["released", "Released a bed"]]) {
         const o = offers.find((x) => x.status === st);
         if (o) add(label, byId.get(o.applicant_id));
       }
-      const w = waitlist.find((x) => x.status === "waiting");
-      if (w) add("Near the top of a waitlist", byId.get(w.applicant_id));
+      const sq = [...outcomes.values()].find((e) => e.status === "squatter");
+      if (sq) add("Has a squatter place", byId.get(sq.applicant_id));
+      const wl = [...outcomes.values()].find((e) => e.status === "waitlisted");
+      if (wl) add("On the waiting list", byId.get(wl.applicant_id));
       const inel = [...outcomes.values()].find((e) => e.status === "ineligible");
       if (inel) add("Did not pass a gate", byId.get(inel.applicant_id));
     } else {
-      add("Final year, outside Lagos", people.find((p) => p.final_year && p.region_band === 1));
-      add("New entrant, Lagos near", people.find((p) => p.new_entrant && p.region_band === 0.1));
-      add("Medical pool member", people.find((p) => p.pools.includes("medical")));
+      add("Final year, outside Lagos, high need", people.find((p) => p.final_year && p.location_band === "outside" && p.finance_level === "high"));
+      add("New entrant, near Akoka", people.find((p) => p.new_entrant && p.location_band === "near"));
+      add("Confirmed welfare case", people.find((p) => p.welfare));
+      add("Below the CGPA threshold", people.find((p) => !p.new_entrant && p.cgpa !== null && p.cgpa < 3));
       add("College of Medicine", people.find((p) => p.campus === "cmul"));
     }
     return { students: picks, halls: halls.map((h) => ({ id: h.id, name: h.name })) };
@@ -301,10 +368,8 @@ export async function handle(method: string, url: string, body: any, token: stri
     const out: any = { stage: run.status === "committed" ? "policy_frozen" : "allocated", halls: hallList, applicants,
       policy: { name: pol.name, hash: pol.hash, body: pol.body }, seed_commitment: run.seed_commitment, committed_at: iso(run.committed_at) };
     if (run.status === "executed") {
-      const cats: Record<string, number> = {};
-      discretion.forEach((d) => (cats[d.category] = (cats[d.category] ?? 0) + 1));
-      Object.assign(out, { executed_at: iso(run.executed_at), manifest: run.manifest, cohorts: run.report.cohorts, pools: run.report.pools,
-        aggregates: aggregates(), occupancy: offerCounts(), discretion_by_category: cats });
+      Object.assign(out, { executed_at: iso(run.executed_at), manifest: run.manifest, segments: run.report.segments,
+        aggregates: aggregates(), occupancy: offerCounts() });
     }
     return out;
   }
@@ -381,8 +446,10 @@ export async function handle(method: string, url: string, body: any, token: stri
       run.status = "executed"; run.executed_at = t; run.manifest = res.manifest;
       const perHall: Record<string, number> = {};
       res.assignments.forEach((h) => (perHall[h] = (perHall[h] ?? 0) + 1));
-      run.report = { cohorts: res.cohorts, pools: res.pools, halls: perHall };
-      log(me.actor, "allocation_executed", { run_id: run.id, policy_hash: res.manifest.policy_hash, input_hash: res.manifest.input_hash, seed_commitment: res.manifest.seed_commitment, revealed_seed: res.manifest.revealed_seed, outcome_hash: res.manifest.outcome_hash, allocated: res.manifest.allocated });
+      const squatHall: Record<string, number> = {};
+      res.squatterAssignments.forEach((h) => (squatHall[h] = (squatHall[h] ?? 0) + 1));
+      run.report = { segments: res.segments, halls: perHall, squatters_by_hall: squatHall };
+      log(me.actor, "allocation_executed", { run_id: run.id, policy_hash: res.manifest.policy_hash, input_hash: res.manifest.input_hash, seed_commitment: res.manifest.seed_commitment, revealed_seed: res.manifest.revealed_seed, outcome_hash: res.manifest.outcome_hash, allocated: res.manifest.allocated, squatters: res.manifest.squatters });
       return runView(run);
     }
     if (is("GET", "admin", "offers")) {
@@ -395,7 +462,7 @@ export async function handle(method: string, url: string, body: any, token: stri
     if (is("GET", "admin", "waitlist")) {
       const s = q.get("segment") ?? "F/main";
       const list = waitlist.filter((w) => w.segment === s && w.status === "waiting");
-      return { segment: s, waiting: list.length, items: list.slice(0, 30).map((w) => { const a = byId.get(w.applicant_id)!; return { position: w.position, matric: a.matric, name: a.name, department: a.department, level: a.level }; }) };
+      return { segment: s, waiting: list.length, items: list.slice(0, 30).map((w) => { const a = byId.get(w.applicant_id)!; return { position: w.position, matric: a.matric, name: a.name, department: a.department, level: a.level, squatter: outcomes.get(a.id)?.status === "squatter" }; }) };
     }
     if (is("POST", "admin", "clock", "advance")) {
       clockOffset += Number(body.days);
@@ -480,17 +547,6 @@ export async function handle(method: string, url: string, body: any, token: stri
       log(me.actor, "appeal_resolved", { appeal_id: a.id, decision: body.decision });
       return { ok: true };
     }
-    if (is("GET", "admin", "discretion")) return { beds: beds.length, items: discretion.map((d) => { const p = byId.get(d.applicant_id)!; return { ...d, matric: p.matric, name: p.name, created_at: iso(d.created_at) }; }) };
-    if (is("POST", "admin", "discretion")) {
-      if (currentRun()) throw new HttpError(409, "Discretion cases close when the policy is frozen");
-      const p = byMatric.get(String(body.matric).trim());
-      if (!p) throw new HttpError(404, "No applicant with that matric number");
-      if (discretion.some((d) => d.applicant_id === p.id)) throw new HttpError(409, "This applicant already has a discretion case");
-      if ((body.reason ?? "").length < 10) throw new HttpError(422, "Give a reason of at least 10 characters");
-      discretion.push({ id: ++seq.disc, applicant_id: p.id, category: body.category, reason: body.reason, approver: body.approver, created_at: now() });
-      log(me.actor, "discretion_added", { applicant_id: p.id, category: body.category, approver: body.approver });
-      return { ok: true };
-    }
     if (is("GET", "admin", "applicants")) {
       const term = (q.get("q") ?? "").toLowerCase();
       return people.filter((p) => p.matric.includes(term) || p.name.toLowerCase().includes(term)).slice(0, 20).map((p) => ({ id: p.id, matric: p.matric, name: p.name, department: p.department, level: p.level, gender: p.gender }));
@@ -524,11 +580,12 @@ export async function handle(method: string, url: string, body: any, token: stri
         now: iso(now()),
         profile: { draw_id: a.id, matric: a.matric, name: a.name, faculty: a.faculty, department: a.department, level: a.level, gender: a.gender, campus: a.campus, new_entrant: a.new_entrant, final_year: a.final_year },
         records: [
-          { field: "merit", label: a.new_entrant ? "Admission aggregate" : "CGPA", value: a.merit_raw },
-          { field: "home", label: "Home LGA or state", value: a.home, band: regionLabel(a.region_band) },
-          { field: "financial", label: "Financial need signal", value: FIN_LABELS[String(a.financial_tier)] },
+          { field: "cgpa", label: "CGPA", value: a.new_entrant ? "Not used in your first year" : a.cgpa },
+          { field: "home", label: "Term address (locked at registration)", value: a.home, band: LOCATION_LABELS[a.location_band] },
+          { field: "financial", label: "Financial need level", value: FINANCE_LABELS[a.finance_level] },
+          { field: "welfare", label: "Welfare case confirmed by the welfare unit", value: a.welfare ? "Yes" : "No" },
+          { field: "rep", label: "Verified student representative", value: a.rep ? "Yes" : "No" },
           { field: "registration", label: "Course registration", value: a.registered ? "Complete" : "Not complete" },
-          { field: "pools", label: "Verified reserved pools", value: a.pools.length ? a.pools.join(", ") : "None" },
         ],
         application: { applied: a.applied, hall_prefs: a.hall_prefs, accept_any_hall: a.accept_any_hall, open: !run },
         eligible_halls: halls.filter((h) => h.gender === a.gender && h.campus === a.campus).map((h) => ({ id: h.id, name: h.name, price: h.price })),

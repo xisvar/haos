@@ -57,19 +57,21 @@ class ApplicantRow(Base):
     level: Mapped[int] = mapped_column(Integer)
     new_entrant: Mapped[bool] = mapped_column(Boolean)
     final_year: Mapped[bool] = mapped_column(Boolean)
-    merit_raw: Mapped[float] = mapped_column(Float)
-    region_band: Mapped[float] = mapped_column(Float)
-    financial_tier: Mapped[float] = mapped_column(Float, default=0.0)
+    location_band: Mapped[str] = mapped_column(String(8))
+    finance_level: Mapped[str] = mapped_column(String(8))
+    cgpa: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    welfare: Mapped[bool] = mapped_column(Boolean, default=False)
+    rep: Mapped[bool] = mapped_column(Boolean, default=False)
     registered: Mapped[bool] = mapped_column(Boolean, default=True)
     within_duration: Mapped[bool] = mapped_column(Boolean, default=True)
     sanction_sessions_ago: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     excluded_hostel: Mapped[bool] = mapped_column(Boolean, default=False)
-    standing_ok: Mapped[bool] = mapped_column(Boolean, default=True)
-    pools: Mapped[list] = mapped_column(JSON, default=list)
     hall_prefs: Mapped[list] = mapped_column(JSON, default=list)
     accept_any_hall: Mapped[bool] = mapped_column(Boolean, default=True)
     applied: Mapped[bool] = mapped_column(Boolean, default=True)
     consented: Mapped[bool] = mapped_column(Boolean, default=True)
+    password_hash: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)   # test students only
+    test_account: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class PolicyRow(Base):
@@ -175,16 +177,6 @@ class AppealRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     due_at: Mapped[datetime] = mapped_column(DateTime)
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-
-
-class DiscretionRow(Base):
-    __tablename__ = "discretion"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    applicant_id: Mapped[str] = mapped_column(ForeignKey("applicants.id"), unique=True)
-    category: Mapped[str] = mapped_column(String(32))
-    reason: Mapped[str] = mapped_column(Text)
-    approver: Mapped[str] = mapped_column(String(80))
-    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class LogRow(Base):

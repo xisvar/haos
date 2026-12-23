@@ -7,69 +7,77 @@ from dataclasses import replace
 from typing import Iterable
 
 from .allocate import allocate
-from .models import Applicant, Hall
+from .labels import FINANCE_LABELS, GROUP_LABELS, LOCATION_LABELS
+from .models import FINANCE_LEVELS, Applicant, Hall
 from .policy import Policy
 
-REGION_LABELS = [
-    (0.95, "Outside Lagos"),
-    (0.55, "Lagos, far"),
-    (0.25, "Lagos, middle"),
-    (-1.0, "Lagos, near"),
-]
-FIN_LABELS = {0.0: "No signal", 0.5: "Verified external signal", 1.0: "Welfare case"}
+# Kept for older imports.
+FIN_LABELS = FINANCE_LABELS
 
 
-def region_label(band: float) -> str:
-    for floor, label in REGION_LABELS:
-        if band >= floor:
-            return label
-    return REGION_LABELS[-1][1]
+def region_label(band: str) -> str:
+    return LOCATION_LABELS.get(band, band)
 
 
-def _rates(applicants: list[Applicant], allocated: set[str], key) -> list[dict]:
+def _rates(applicants: list[Applicant], allocated: set[str], squatters: set[str], key) -> list[dict]:
     tot: dict[str, int] = defaultdict(int)
     got: dict[str, int] = defaultdict(int)
+    sq: dict[str, int] = defaultdict(int)
     for a in applicants:
         k = key(a)
         tot[k] += 1
         if a.id in allocated:
             got[k] += 1
-    return [{"group": k, "applicants": tot[k], "allocated": got[k], "rate": round(got[k] / tot[k], 4) if tot[k] else 0.0}
-            for k in sorted(tot)]
+        elif a.id in squatters:
+            sq[k] += 1
+    return [{"group": k, "applicants": tot[k], "allocated": got[k], "squatters": sq[k],
+             "rate": round(got[k] / tot[k], 4) if tot[k] else 0.0} for k in sorted(tot)]
+
+
+def _overstate(applicants: list[Applicant], share: float, seed: str) -> list[Applicant]:
+    """A share of students who are not already high need claim one financial level higher than the truth."""
+    rng = random.Random(seed)
+    up = {FINANCE_LEVELS[i]: FINANCE_LEVELS[i + 1] for i in range(len(FINANCE_LEVELS) - 1)}
+    return [replace(a, finance_level=up[a.finance_level]) if a.finance_level in up and rng.random() < share else a
+            for a in applicants]
 
 
 def evaluate(applicants: list[Applicant], halls: list[Hall], policy: Policy, seed: str, sensitivity_seeds: int = 3) -> dict:
     result = allocate(applicants, halls, policy, seed)
     allocated = result.allocated_ids
+    squatters = set(result.squatter_assignments)
+    everyone = applicants
     eligible = [a for a in applicants if result.explanations[a.id].status != "ineligible"]
-
-    # Merit quintile uses the engine's own within department percentile.
-    def merit_q(a: Applicant) -> str:
-        p = result.explanations[a.id].merit_pct or 0
-        q = min(4, int(p * 5))
-        return f"Q{q + 1} " + ["(lowest)", "", "", "", "(highest)"][q]
 
     by_route: dict[str, int] = defaultdict(int)
     for aid in allocated:
-        r = result.explanations[aid].route or "unknown"
-        by_route["pool" if r.startswith("pool:") else r] += 1
+        by_route[result.explanations[aid].route or "unknown"] += 1
 
     by_id = {a.id: a for a in applicants}
     first_choice = sum(1 for aid, hid in result.hall_assignments.items() if by_id[aid].hall_prefs[:1] == [hid])
     outside = sum(1 for aid in allocated if result.explanations[aid].outside_preferences)
 
-    # Seed sensitivity: share of the allocated set that changes when only the seed changes.
+    # Chance: share of the allocated set that changes when only the seed changes.
     churn = []
     for i in range(sensitivity_seeds):
         alt = allocate(applicants, halls, policy, f"{seed}:alt:{i}", input_hash_override=result.manifest["input_hash"]).allocated_ids
         if allocated:
             churn.append(1 - len(allocated & alt) / len(allocated))
-    # Data noise sensitivity: same seed, small errors in merit records (CGPA +/- about 0.1,
-    # admission aggregate +/- about 1.5 points). Shows how fragile a hard cutoff is.
-    rng = random.Random(f"{seed}:noise")
-    noisy = [replace(a, merit_raw=a.merit_raw + rng.gauss(0, 1.5 if a.new_entrant else 0.1)) for a in applicants]
-    noisy_alloc = allocate(noisy, halls, policy, seed, input_hash_override=result.manifest["input_hash"]).allocated_ids
-    data_churn = 1 - len(allocated & noisy_alloc) / len(allocated) if allocated else None
+    # Gaming: one in ten students who are not high need overstate their finances by one level.
+    # Same seed, so the change is the effect of the false claims alone.
+    gamed = _overstate(applicants, 0.10, f"{seed}:gaming")
+    gamed_res = allocate(gamed, halls, policy, seed, input_hash_override=result.manifest["input_hash"])
+    gamed_ids = {a.id for a, b in zip(applicants, gamed) if a.finance_level != b.finance_level}
+    gamers_gain = None
+    if gamed_ids:
+        before = sum(1 for aid in gamed_ids if aid in allocated) / len(gamed_ids)
+        after = sum(1 for aid in gamed_ids if aid in gamed_res.allocated_ids) / len(gamed_ids)
+        gamers_gain = round(after - before, 4)
+    misreport_churn = 1 - len(allocated & gamed_res.allocated_ids) / len(allocated) if allocated else None
+
+    def cell(a: Applicant) -> str:
+        return f"{LOCATION_LABELS[a.location_band]}, {FINANCE_LABELS[a.finance_level].lower()}"
+
     return {
         "policy": policy.model_dump(mode="json"),
         "policy_hash": policy.hash(),
@@ -78,22 +86,27 @@ def evaluate(applicants: list[Applicant], halls: list[Hall], policy: Policy, see
             "applicants": len(applicants),
             "eligible": len(eligible),
             "allocated": len(allocated),
+            "squatters": len(squatters),
             "ineligible": len(applicants) - len(eligible),
             "first_choice_share": round(first_choice / len(allocated), 4) if allocated else 0,
             "outside_preferences": outside,
             "seed_sensitivity": round(sum(churn) / len(churn), 4) if churn else None,
-            "data_noise_sensitivity": round(data_churn, 4) if data_churn is not None else None,
+            "misreport_sensitivity": round(misreport_churn, 4) if misreport_churn is not None else None,
+            "misreport_gain": gamers_gain,
             "routes": dict(by_route),
         },
+        # Rates are over every applicant, so the academic threshold shows as a lower rate.
         "breakdowns": {
-            "gender": _rates(eligible, allocated, lambda a: {"F": "Female", "M": "Male"}[a.gender]),
-            "cohort": _rates(eligible, allocated, lambda a: {"new": "New entrants", "continuing": "Continuing", "final": "Final year", "cmul": "College of Medicine"}[a.group]),
-            "region": _rates(eligible, allocated, lambda a: region_label(a.region_band)),
-            "financial": _rates(eligible, allocated, lambda a: FIN_LABELS.get(a.financial_tier, str(a.financial_tier))),
-            "merit": _rates(eligible, allocated, merit_q),
-            "faculty": _rates(eligible, allocated, lambda a: a.faculty),
+            "location": _rates(everyone, allocated, squatters, lambda a: LOCATION_LABELS[a.location_band]),
+            "finance": _rates(everyone, allocated, squatters, lambda a: FINANCE_LABELS[a.finance_level]),
+            "cell": _rates(everyone, allocated, squatters, cell),
+            "cohort": _rates(everyone, allocated, squatters, lambda a: GROUP_LABELS[a.group]),
+            "welfare": _rates(everyone, allocated, squatters, lambda a: "Welfare case" if a.welfare else "No welfare case"),
+            "rep": _rates(everyone, allocated, squatters, lambda a: "Student representative" if a.rep else "Not a representative"),
+            "gender": _rates(everyone, allocated, squatters, lambda a: {"F": "Female", "M": "Male"}[a.gender]),
+            "faculty": _rates(everyone, allocated, squatters, lambda a: a.faculty),
         },
-        "cohorts": [c.__dict__ for c in result.cohorts],
+        "segments": [s.__dict__ for s in result.segments],
     }
 
 

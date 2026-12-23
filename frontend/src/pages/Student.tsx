@@ -1,37 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, day, getToken, int, naira, pct, setToken, sha256Hex, signIn } from "../api";
+import { api, day, getToken, int, naira, setToken, sha256Hex } from "../api";
+import { LoginForm } from "./Login";
 import { Badge, ErrorNote, Loading, OfferBadge, useAction, useLoad } from "../components/ui";
 
 function SignIn({ onDone }: { onDone: () => void }) {
-  const { data } = useLoad(() => api("/api/auth/demo-identities"));
-  const [matric, setMatric] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const go = async (m: string) => {
-    try { await signIn("student", m); onDone(); } catch (e: any) { setErr(e.message); }
-  };
   return (
     <div className="narrow stack">
       <h1>Student portal</h1>
-      <p>In production you sign in with your university account. In this demo, pick a student or type a matric number.</p>
-      <ErrorNote error={err} />
-      <form className="row" onSubmit={(e) => { e.preventDefault(); go(matric.trim()); }}>
-        <input style={{ flex: 1 }} placeholder="Matric number" value={matric} onChange={(e) => setMatric(e.target.value)} aria-label="Matric number" />
-        <button className="primary" type="submit">Sign in</button>
-      </form>
-      {data?.students?.length > 0 && (
-        <div className="panel">
-          <h3>Demo students</h3>
-          <ul className="list-plain">
-            {data.students.map((s: any) => (
-              <li key={s.matric} className="spread">
-                <span><b>{s.name}</b><br /><span className="small muted">{s.label}. {s.department}, {s.level} level</span></span>
-                <button onClick={() => go(s.matric)}>Sign in</button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <p>Sign in with your matric number. A live system would use your university account.</p>
+      <LoginForm role="student" onDone={onDone} />
     </div>
   );
 }
@@ -64,7 +42,7 @@ function ApplicationForm({ me, onSaved }: { me: any; onSaved: () => void }) {
   return (
     <div className="panel stack">
       <h2>Your application</h2>
-      <p className="small muted">Rank the halls you would accept. You can never do better by ranking them in any order other than your true preference: beds are matched in priority order, and each student gets their highest ranked hall that still has space.</p>
+      <p className="small muted">Rank the halls you would accept. You can never do better by ranking them in any order other than your true preference: beds are matched in draw order, and each student gets their highest ranked hall that still has space.</p>
       <ol className="list-plain">
         {prefs.map((id, i) => (
           <li key={id} className="spread">
@@ -91,17 +69,25 @@ function ApplicationForm({ me, onSaved }: { me: any; onSaved: () => void }) {
   );
 }
 
-function TicketCheck({ finalSeed, drawId, ticket }: { finalSeed: string; drawId: string; ticket: string }) {
+function drawKey(ticket: string, entries: number) {
+  // The same rule as the engine: the first 52 bits of the ticket as a number between 0 and 1, then ln(u) / entries.
+  const u = (parseInt(ticket.slice(0, 13), 16) + 0.5) / 16 ** 13;
+  return Math.log(u) / entries;
+}
+
+function TicketCheck({ finalSeed, drawId, ticket, entries, drawKeyValue }: { finalSeed: string; drawId: string; ticket: string; entries: number; drawKeyValue: number }) {
   const [computed, setComputed] = useState<string | null>(null);
   useEffect(() => { setComputed(null); }, [finalSeed, drawId]);
+  const keyOk = computed ? Math.abs(drawKey(computed, entries) - drawKeyValue) < 1e-9 : false;
   return (
     <div className="stack">
       <div className="hash">Your ticket: {ticket}</div>
-      <button onClick={async () => setComputed(await sha256Hex(`${finalSeed}:${drawId}`))}>Recompute my ticket in this browser</button>
+      <div className="hash">Your draw key with {entries} {entries === 1 ? "entry" : "entries"}: {drawKeyValue.toFixed(9)}</div>
+      <button onClick={async () => setComputed(await sha256Hex(`${finalSeed}:${drawId}`))}>Recompute my ticket and draw key in this browser</button>
       {computed && (
-        <div className={`notice ${computed === ticket ? "good" : "bad"}`}>
-          {computed === ticket
-            ? "Match. Your ticket comes from the published final seed and your draw ID alone, so nobody could have assigned it by hand."
+        <div className={`notice ${computed === ticket && keyOk ? "good" : "bad"}`}>
+          {computed === ticket && keyOk
+            ? "Match. Your ticket comes from the published final seed and your draw ID alone, and your draw key from that ticket and your entries. Nobody could have placed you by hand."
             : "These do not match. File an appeal and include this page."}
         </div>
       )}
@@ -112,31 +98,26 @@ function TicketCheck({ finalSeed, drawId, ticket }: { finalSeed: string; drawId:
 function Explanation({ me }: { me: any }) {
   const o = me.outcome;
   if (!o) return null;
-  const route = o.route ?? "";
+  const eligible = o.status !== "ineligible";
   return (
     <div className="panel stack">
       <h2>How your result was decided</h2>
       <ol className="stack" style={{ paddingLeft: 20, margin: 0 }}>
         <li>
           <b>Eligibility.</b>{" "}
-          {o.status === "ineligible" ? <>You did not pass: {o.reason_labels.join("; ")}.</> : "You passed every gate."}
+          {eligible ? (me.profile.new_entrant ? "You passed every gate. New entrants count as meeting the academic threshold." : "You passed every gate, including the academic threshold.") : <>You did not pass: {o.reason_labels.join("; ")}.</>}
         </li>
-        {o.status !== "ineligible" && route.startsWith("pool:") && (
-          <li><b>Reserved pool.</b> You are a verified member of the {route.split(":")[1]} pool, which is allocated before the general pool.</li>
-        )}
-        {o.cohort && (
+        {eligible && (
           <>
-            <li><b>Cohort.</b> You were placed with {o.cohort_label}: {int(o.cohort_size)} eligible applicants for {int(o.cohort_capacity)} beds.</li>
-            <li><b>Merit.</b> Your record places you above {pct(o.merit_pct)} of eligible applicants in your department and level.</li>
-            <li><b>Need.</b> Your home region and financial signal place you above {pct(o.need_pct)} of your cohort.</li>
-            <li><b>Priority.</b> Combining the two under the frozen policy gives {o.priority.toFixed(3)}, rank {int(o.rank_in_cohort)} of {int(o.cohort_size)}.{o.guaranteed_cutoff != null && <> The guaranteed band ended at {o.guaranteed_cutoff.toFixed(3)}.</>}</li>
-            <li><b>Band.</b> {o.route_label}.</li>
+            <li><b>Need.</b> Term address: {o.location_label}. Financial need: {o.finance_label?.replace(" financial need", "").toLowerCase()}{o.welfare ? ", with a welfare case confirmed by the welfare unit" : ""}. Under the frozen policy that gives you <span className="stub">{o.entries}</span> {o.entries === 1 ? "entry" : "entries"} in the draw.</li>
+            <li><b>Draw.</b> One weighted draw put the {int(o.segment_eligible)} eligible applicants in {o.segment_label?.toLowerCase()} in order for {int(o.segment_beds)} beds. More entries give better odds, never a guarantee. You came <span className="stub">{int(o.draw_position)}</span> in that order.</li>
+            <li><b>Result.</b> {o.status === "allocated" ? `You received a bed through the ${o.route_label?.toLowerCase()}.` : o.status === "squatter" ? "You were next in line after the beds ran out, so you received a registered squatter place. When a bed frees up, it goes to the first squatter in line." : "You were not reached for a bed or a squatter place this time."}</li>
           </>
         )}
-        {o.status === "allocated" && <li><b>Hall.</b> {o.hall_name}{o.outside_preferences ? ", offered outside your ranked choices because they were full" : ", from your ranked choices"}.</li>}
-        {o.status === "waitlisted" && o.waitlist_position && <li><b>Waitlist.</b> Original position {int(o.waitlist_position)}.</li>}
+        {(o.status === "allocated" || o.status === "squatter") && <li><b>Hall.</b> {o.hall_name}{o.outside_preferences ? ", outside your ranked choices because they were full" : ", from your ranked choices"}.</li>}
+        {o.waitlist_position && <li><b>Waiting list.</b> Original position {int(o.waitlist_position)}{o.status === "squatter" ? ", among the squatters at the front of the list" : ""}.</li>}
       </ol>
-      {o.ticket && me.run?.final_seed && <TicketCheck finalSeed={me.run.final_seed} drawId={me.profile.draw_id} ticket={o.ticket} />}
+      {o.ticket && me.run?.final_seed && <TicketCheck finalSeed={me.run.final_seed} drawId={me.profile.draw_id} ticket={o.ticket} entries={o.entries} drawKeyValue={o.draw_key} />}
     </div>
   );
 }
@@ -185,7 +166,7 @@ function Status({ me, reload }: { me: any; reload: () => void }) {
     return (
       <div className="panel stack">
         <h2>Applications are closed</h2>
-        <p>The policy for this session is frozen and the lottery seed is committed. Results come out when the allocation runs.</p>
+        <p>The policy for this session is frozen and the draw seed is committed. Results come out when the allocation runs.</p>
         <div className="hash">Seed commitment: {me.run.seed_commitment}</div>
       </div>
     );
@@ -223,12 +204,21 @@ function Status({ me, reload }: { me: any; reload: () => void }) {
     );
   }
   const o = me.outcome;
+  if (me.waitlist?.status === "waiting" && o?.status === "squatter") {
+    return (
+      <div className="panel stack">
+        <Badge tone="info">Squatter place</Badge>
+        <h2>{o.hall_name}</h2>
+        <p>You have a registered squatter place in {o.hall_name}, at the lower squatter fee set by the university. {me.waitlist.ahead === 0 ? "You are first in line for the next bed that frees up." : `${int(me.waitlist.ahead)} squatters are ahead of you for the next bed that frees up.`}</p>
+      </div>
+    );
+  }
   if (me.waitlist?.status === "waiting") {
     return (
       <div className="panel stack">
         <Badge tone="warn">On the waitlist</Badge>
         <h2>{me.waitlist.ahead === 0 ? "You are next on the waitlist" : `${int(me.waitlist.ahead)} students ahead of you`}</h2>
-        <p>Beds that lapse, are released or are revoked go to the waitlist in order. You will get an offer here if one reaches you.</p>
+        <p>Beds that lapse, are released or are revoked go down the waiting list in order, squatters first. You will get an offer here if one reaches you.</p>
       </div>
     );
   }

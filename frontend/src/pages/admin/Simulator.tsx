@@ -4,13 +4,37 @@ import { RateMatrix } from "../../components/RateMatrix";
 import { ErrorNote, Loading, PageHead, useAction, useLoad } from "../../components/ui";
 
 const DIMENSIONS: [string, string][] = [
-  ["region", "Home region"],
-  ["financial", "Financial need"],
-  ["merit", "Merit quintile"],
-  ["cohort", "Cohort"],
+  ["location", "Where students live"],
+  ["finance", "Financial need"],
+  ["cell", "Grid cell"],
+  ["cohort", "Year group"],
+  ["welfare", "Welfare"],
+  ["rep", "Reps"],
   ["gender", "Gender"],
   ["faculty", "Faculty"],
 ];
+const BANDS: [string, string][] = [["near", "Near Akoka"], ["middle", "Middle"], ["far", "Far"], ["outside", "Outside Lagos"]];
+const LEVELS: [string, string][] = [["lower", "Lower"], ["some", "Some"], ["high", "High"]];
+
+function GridEditor({ grid, onChange }: { grid: any; onChange: (band: string, level: string, v: number) => void }) {
+  return (
+    <div className="stack">
+      <span>Entries in the draw <span className="small muted">(rows: where the student lives; columns: financial need)</span></span>
+      <div className="table-wrap"><table>
+        <thead><tr><th></th>{LEVELS.map(([k, l]) => <th key={k} className="r">{l}</th>)}</tr></thead>
+        <tbody>{BANDS.map(([b, l]) => (
+          <tr key={b}><td>{l}</td>{LEVELS.map(([k]) => (
+            <td key={k} className="r">
+              <input type="number" min={1} max={10} step={1} value={grid.entries[b][k]} aria-label={`${l}, ${k} need`}
+                     style={{ width: 64, textAlign: "right" }}
+                     onChange={(e) => onChange(b, k, Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 1))))} />
+            </td>
+          ))}</tr>
+        ))}</tbody>
+      </table></div>
+    </div>
+  );
+}
 
 function blankDraft(base: any) {
   const b = JSON.parse(JSON.stringify(base));
@@ -35,11 +59,11 @@ export default function Simulator() {
   const [draft, setDraft] = useState<any | null>(null);
   const [useDraft, setUseDraft] = useState(false);
   const [results, setResults] = useState<any[] | null>(null);
-  const [dim, setDim] = useState("region");
+  const [dim, setDim] = useState("location");
   const { busy, run, toastNode } = useAction();
 
   const selected = chosen ?? (policies ? policies.slice(0, 3).map((p) => p.id) : []);
-  const balanced = policies?.find((p) => p.name === "HAOS balanced") ?? policies?.[0];
+  const balanced = policies?.find((p) => p.name === "HAOS v3") ?? policies?.[0];
 
   const columns = useMemo(() => (results ?? []).map((r) => r.policy.name), [results]);
   const rows = useMemo(() => Object.fromEntries((results ?? []).map((r) => [r.policy.name, r.breakdowns[dim]])), [results, dim]);
@@ -82,21 +106,20 @@ export default function Simulator() {
         <div className="panel stack">
           <div className="spread">
             <h2>Draft a policy</h2>
-            {!draft && <button onClick={() => { setDraft(blankDraft(balanced.body)); setUseDraft(true); }}>Start from HAOS balanced</button>}
+            {!draft && <button onClick={() => { setDraft(blankDraft(balanced.body)); setUseDraft(true); }}>Start from HAOS v3</button>}
           </div>
-          {!draft && <p className="muted">Change the weights, bands and pool sizes, include the draft in a comparison, and save it if the committee wants to keep it.</p>}
+          {!draft && <p className="muted">Change the threshold, the need grid and the shares, include the draft in a comparison, and save it if the committee wants to keep it.</p>}
           {draft && (
             <>
               <label className="field">Name<input value={draft.name} onChange={(e) => set("name", e.target.value)} /></label>
-              <Slider label="Merit weight" value={draft.weights.merit} min={0} max={1} step={0.05} onChange={(v) => { set("weights.merit", v); }} />
-              <Slider label="Need weight" value={draft.weights.need} min={0} max={1} step={0.05} onChange={(v) => set("weights.need", v)} hint="Merit and need are percentiles inside the cohort, so these weights are their real influence." />
-              <Slider label="Region share of need" value={draft.weights.need_region} min={0} max={1} step={0.05} onChange={(v) => set("weights.need_region", v)} />
-              <Slider label="Financial share of need" value={draft.weights.need_financial} min={0} max={1} step={0.05} onChange={(v) => set("weights.need_financial", v)} />
-              <Slider label="Guaranteed share of each cohort" value={draft.bands.guaranteed_share} min={0} max={1} step={0.05} onChange={(v) => set("bands.guaranteed_share", v)} hint="1 means strict ranking. 0 means everything goes to the lottery." />
-              <Slider label="Lottery depth (times capacity)" value={draft.bands.lottery_depth ?? 4} min={1} max={4} step={0.1} onChange={(v) => set("bands.lottery_depth", v)} hint="How far down the priority list the lottery reaches." />
-              {draft.pools.map((p: any, i: number) => (
-                <Slider key={p.id} label={`Pool: ${p.label}`} value={p.share_of_beds} min={0} max={0.06} step={0.005} onChange={(v) => set(`pools.${i}.share_of_beds`, v)} />
-              ))}
+              <label className="check"><input type="checkbox" checked={draft.gates.min_cgpa != null} onChange={(e) => set("gates.min_cgpa", e.target.checked ? 3.0 : null)} /> Academic threshold for returning students</label>
+              {draft.gates.min_cgpa != null && <Slider label="Minimum CGPA" value={draft.gates.min_cgpa} min={1.5} max={4.0} step={0.1} onChange={(v) => set("gates.min_cgpa", Math.round(v * 10) / 10)} hint="New entrants count as meeting it." />}
+              <GridEditor grid={draft.grid} onChange={(b, k, v) => set(`grid.entries.${b}.${k}`, v)} />
+              <Slider label="Extra entries for a confirmed welfare case" value={draft.grid.welfare_extra_entries} min={0} max={3} step={1} onChange={(v) => set("grid.welfare_extra_entries", v)} hint="A welfare case also counts as high need." />
+              <Slider label="Reps pool, share of beds" value={draft.reps.share_of_beds} min={0} max={0.05} step={0.005} onChange={(v) => set("reps.share_of_beds", v)} />
+              <Slider label="New entrants share, drawn first" value={draft.cohorts.shares.new ?? 0} min={0} max={0.4} step={0.05} onChange={(v) => set("cohorts.shares.new", v)} hint="0 means new entrants compete in the general draw only." />
+              <Slider label="Final year share, drawn first" value={draft.cohorts.shares.final ?? 0} min={0} max={0.4} step={0.05} onChange={(v) => set("cohorts.shares.final", v)} />
+              <Slider label="Squatter places, share of bed capacity" value={draft.squatters.share_of_beds} min={0} max={1} step={0.05} onChange={(v) => set("squatters.share_of_beds", v)} hint="4 squatters in a room of 8 is 0.5." />
               <label className="check"><input type="checkbox" checked={useDraft} onChange={(e) => setUseDraft(e.target.checked)} /> Include this draft in the comparison</label>
               <div className="row">
                 <button disabled={!!busy} onClick={() => run("save", () => api("/api/admin/policies", { role: "admin", body: draft }), () => { reload(); return `Saved ${draft.name}`; })}>Save as policy</button>
@@ -111,7 +134,7 @@ export default function Simulator() {
         <button className="primary" disabled={!!busy || (selected.length + (useDraft && draft ? 1 : 0)) === 0} onClick={simulate}>
           {busy === "sim" ? "Running…" : `Compare ${selected.length + (useDraft && draft ? 1 : 0)} policies`}
         </button>
-        <span className="small muted">Each policy runs three times: once as set, once with a different seed, once with small errors added to merit records.</span>
+        <span className="small muted">Each policy runs three times: once as set, once with a different seed, and once with one in ten students who are not high need overstating their finances.</span>
       </div>
 
       {results && (
@@ -120,7 +143,7 @@ export default function Simulator() {
             <h2>Summary</h2>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Policy</th><th className="r">Allocated</th><th className="r">By priority</th><th className="r">By lottery</th><th className="r">Pools</th><th className="r">First choice hall</th><th className="r">Change with a new seed</th><th className="r">Change from record errors</th></tr></thead>
+                <thead><tr><th>Policy</th><th className="r">Beds</th><th className="r">Squatter places</th><th className="r">Not eligible</th><th className="r">Reps pool</th><th className="r">First choice hall</th><th className="r">Change with a new seed</th><th className="r">Beds moved by false finance claims</th><th className="r">Gain for false claimers</th></tr></thead>
                 <tbody>
                   {results.map((r) => {
                     const s = r.summary;
@@ -128,12 +151,13 @@ export default function Simulator() {
                       <tr key={r.policy.name}>
                         <td><b>{r.policy.name}</b></td>
                         <td className="r">{int(s.allocated)}</td>
-                        <td className="r">{int(s.routes.guaranteed ?? 0)}</td>
-                        <td className="r">{int((s.routes.lottery_won ?? 0) + (s.routes.spillover ?? 0))}</td>
-                        <td className="r">{int(s.routes.pool ?? 0)}</td>
+                        <td className="r">{int(s.squatters)}</td>
+                        <td className="r">{int(s.ineligible)}</td>
+                        <td className="r">{int(s.routes.reps_pool ?? 0)}</td>
                         <td className="r">{pct(s.first_choice_share)}</td>
                         <td className="r">{pct(s.seed_sensitivity)}</td>
-                        <td className="r">{pct(s.data_noise_sensitivity, 1)}</td>
+                        <td className="r">{pct(s.misreport_sensitivity, 1)}</td>
+                        <td className="r">{s.misreport_gain == null ? "none" : `${s.misreport_gain >= 0 ? "+" : ""}${(s.misreport_gain * 100).toFixed(1)} pts`}</td>
                       </tr>
                     );
                   })}
@@ -141,9 +165,10 @@ export default function Simulator() {
               </table>
             </div>
             <p className="small muted" style={{ marginTop: 12 }}>
-              Change with a new seed shows how much of the result is chance. Change from record errors shows how many outcomes flip
-              when CGPA or admission aggregates carry small mistakes (about 0.1 CGPA or 1.5 aggregate points). A policy that scores
-              near zero on the first and high on the second is letting data errors decide outcomes near the cutoff.
+              Change with a new seed shows how much of the result is chance. The last two columns test gaming: one in ten students
+              who are not high need claim one financial level higher. Beds moved is the share of winners who change; gain is how much
+              better the false claimers do. A policy that rewards need more strongly also rewards false claims more, which is why
+              financial signals need checks against records.
             </p>
           </div>
 
@@ -156,7 +181,7 @@ export default function Simulator() {
                 ))}
               </div>
             </div>
-            <p className="small muted">Share of eligible applicants in each group who receive a bed. Hover a bar for counts.</p>
+            <p className="small muted">Share of all applicants in each group who receive a bed, including those below the academic threshold. Hover a bar for counts and squatter places.</p>
             <RateMatrix columns={columns} rows={rows} />
           </div>
         </>

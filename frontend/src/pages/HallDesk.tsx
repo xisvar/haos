@@ -1,19 +1,15 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, day, getToken, int, setToken, signIn } from "../api";
+import { api, day, getToken, int, setToken } from "../api";
+import { LoginForm } from "./Login";
 import { ErrorNote, Figure, Loading, OfferBadge, useAction, useLoad } from "../components/ui";
 
 function SignIn({ onDone }: { onDone: () => void }) {
-  const { data } = useLoad(() => api("/api/auth/demo-identities"));
   return (
     <div className="narrow stack">
       <h1>Hall desk</h1>
-      <p>In production hall officers sign in with staff accounts tied to their hall. In this demo, choose a hall.</p>
-      {!data ? <Loading /> : (
-        <div className="panel"><ul className="list-plain">
-          {data.halls.map((h: any) => <li key={h.id} className="spread"><span>{h.name}</span><button onClick={async () => { await signIn("hall", h.id); onDone(); }}>Open desk</button></li>)}
-        </ul></div>
-      )}
+      <p>Sign in with the hall officer account and choose your hall. A live system would use staff accounts tied to each hall.</p>
+      <LoginForm role="hall" onDone={onDone} />
     </div>
   );
 }
@@ -26,7 +22,7 @@ function Arrivals({ reloadHall }: { reloadHall: () => void }) {
   return (
     <div className="panel stack">
       <h2>Arrivals</h2>
-      <p className="small muted">Check the student's face against their ID card, then type the six letter code from the bed tag on their phone. The bed is bound to them from that moment.</p>
+      <p className="small muted">Check the student’s face against their ID card, then type the six letter code from the bed tag on their phone. The bed is bound to them from that moment.</p>
       <input placeholder="Search by name or matric number" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search arrivals" />
       <ErrorNote error={list.error} />
       {!list.data ? <Loading /> : list.data.length === 0 ? <p className="muted">{q ? "No accepted bed in this hall for that search." : "Nobody is waiting to check in."}</p> : (

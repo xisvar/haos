@@ -15,7 +15,7 @@ from . import views
 from .auth import Identity, require
 from .db import get_db
 from .orm import (
-    ApplicantRow, AppealRow, AuditTaskRow, BedRow, CaseRow, DiscretionRow, HallRow, LogRow, OfferRow,
+    ApplicantRow, AppealRow, AuditTaskRow, BedRow, CaseRow, HallRow, LogRow, OfferRow,
     OutcomeRow, PolicyRow, RunRow, WaitlistRow,
 )
 
@@ -162,8 +162,14 @@ def waitlist(segment: str = "F/main", limit: int = 30, db: Session = Depends(get
                       .where(WaitlistRow.segment == segment, WaitlistRow.status == "waiting")
                       .order_by(WaitlistRow.position).limit(limit)).all()
     total = db.execute(select(func.count()).select_from(WaitlistRow).where(WaitlistRow.segment == segment, WaitlistRow.status == "waiting")).scalar()
+    squat = set()
+    if rows:
+        squat = {aid for (aid,) in db.execute(select(OutcomeRow.applicant_id).where(
+            OutcomeRow.run_id == rows[0][0].run_id, OutcomeRow.status == "squatter",
+            OutcomeRow.applicant_id.in_([w.applicant_id for w, _ in rows])))}
     return {"segment": segment, "waiting": total,
-            "items": [{"position": w.position, "matric": a.matric, "name": a.name, "department": a.department, "level": a.level} for w, a in rows]}
+            "items": [{"position": w.position, "matric": a.matric, "name": a.name, "department": a.department, "level": a.level,
+                       "squatter": w.applicant_id in squat} for w, a in rows]}
 
 
 class AdvanceRequest(BaseModel):
@@ -291,42 +297,6 @@ def resolve_appeal(appeal_id: int, req: AppealResolve, db: Session = Depends(get
     ap.response = req.response
     ap.resolved_at = svc.now(db)
     svc.log(db, me.actor, "appeal_resolved", {"appeal_id": ap.id, "decision": req.decision})
-    db.commit()
-    return {"ok": True}
-
-
-# ---------------------------------------------------------------- discretion
-
-@router.get("/discretion")
-def discretion(db: Session = Depends(get_db), me: Identity = Depends(admin)):
-    rows = db.execute(select(DiscretionRow, ApplicantRow).join(ApplicantRow, ApplicantRow.id == DiscretionRow.applicant_id)
-                      .order_by(DiscretionRow.id)).all()
-    beds = db.execute(select(func.sum(HallRow.capacity))).scalar() or 0
-    return {"cap_note": "The pool share in the frozen policy caps how many discretion cases receive beds.",
-            "beds": beds,
-            "items": [{"id": d.id, "matric": a.matric, "name": a.name, "category": d.category, "reason": d.reason,
-                       "approver": d.approver, "created_at": d.created_at} for d, a in rows]}
-
-
-class DiscretionRequest(BaseModel):
-    matric: str
-    category: str
-    reason: str = Field(min_length=10)
-    approver: str = Field(min_length=3)
-
-
-@router.post("/discretion")
-def add_discretion(req: DiscretionRequest, db: Session = Depends(get_db), me: Identity = Depends(admin)):
-    if svc.current_run(db):
-        raise HTTPException(409, "Discretion cases close when the policy is frozen")
-    a = db.execute(select(ApplicantRow).where(ApplicantRow.matric == req.matric)).scalar_one_or_none()
-    if not a:
-        raise HTTPException(404, "No applicant with that matric number")
-    if db.execute(select(DiscretionRow).where(DiscretionRow.applicant_id == a.id)).scalar_one_or_none():
-        raise HTTPException(409, "This applicant already has a discretion case")
-    d = DiscretionRow(applicant_id=a.id, category=req.category, reason=req.reason, approver=req.approver, created_at=svc.now(db))
-    db.add(d)
-    svc.log(db, me.actor, "discretion_added", {"applicant_id": a.id, "category": req.category, "approver": req.approver})
     db.commit()
     return {"ok": True}
 

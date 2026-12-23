@@ -17,7 +17,7 @@ export default function Occupancy() {
 
   return (
     <>
-      <PageHead title="Offers and waitlist" sub="Every offer and what happened to it. Lapsed, released and revoked beds move to the next student on the waitlist." />
+      <PageHead title="Offers and waitlist" sub="Every offer and what happened to it. Lapsed, released and revoked beds go to the first squatter in line, then down the waiting list." />
       <div className="panel stack">
         <div className="grid g3">
           <label className="field">Status
@@ -74,11 +74,11 @@ export default function Occupancy() {
             {SEGMENTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </div>
-        {wl.data && <p className="small muted">{int(wl.data.waiting)} students waiting. Freed beds go to the top of this list in order.</p>}
+        {wl.data && <p className="small muted">{int(wl.data.waiting)} students waiting. Squatters head the list, and freed beds go to the top of it in order.</p>}
         {wl.data?.items?.length ? (
           <div className="table-wrap"><table>
-            <thead><tr><th className="r">Position</th><th>Student</th><th>Department</th></tr></thead>
-            <tbody>{wl.data.items.map((w: any) => <tr key={w.position}><td className="r">{w.position}</td><td>{w.name} <span className="small muted">{w.matric}</span></td><td>{w.department}, {w.level} level</td></tr>)}</tbody>
+            <thead><tr><th className="r">Position</th><th>Student</th><th>Department</th><th>Place now</th></tr></thead>
+            <tbody>{wl.data.items.map((w: any) => <tr key={w.position}><td className="r">{w.position}</td><td>{w.name} <span className="small muted">{w.matric}</span></td><td>{w.department}, {w.level} level</td><td>{w.squatter ? <span className="badge info">Squatter place</span> : null}</td></tr>)}</tbody>
           </table></div>
         ) : <p className="muted">Nobody is waiting in this segment yet.</p>}
       </div>

@@ -1,37 +1,46 @@
-// TypeScript port of backend/haos/engine for the in-browser demo.
-// Same stages, same formulas, same lottery construction as the Python engine.
+// TypeScript port of backend/haos/engine (v3) for the in-browser demo.
+// Same stages, same grid, same weighted draw construction as the Python engine.
 import { sha256 } from "./sha256";
+
+export type Band = "near" | "middle" | "far" | "outside";
+export type Level = "lower" | "some" | "high";
+export const BANDS: Band[] = ["near", "middle", "far", "outside"];
+export const LEVELS: Level[] = ["lower", "some", "high"];
 
 export type Applicant = {
   id: string; gender: "F" | "M"; campus: "main" | "cmul"; faculty: string; department: string; level: number;
-  new_entrant: boolean; final_year: boolean; merit_raw: number; region_band: number; financial_tier: number;
-  registered: boolean; within_duration: boolean; sanction_sessions_ago: number | null; excluded_hostel: boolean;
-  standing_ok: boolean; pools: string[]; hall_prefs: string[]; accept_any_hall: boolean;
+  new_entrant: boolean; final_year: boolean; location_band: Band; finance_level: Level; cgpa: number | null;
+  welfare: boolean; rep: boolean; registered: boolean; within_duration: boolean; sanction_sessions_ago: number | null;
+  excluded_hostel: boolean; hall_prefs: string[]; accept_any_hall: boolean;
 };
 export type Hall = { id: string; name: string; gender: "F" | "M"; campus: "main" | "cmul"; capacity: number; price: number };
-export type Pool = { id: string; label: string; share_of_beds: number; enabled: boolean };
 export type Policy = {
   name: string; version: string; description: string;
-  gates: { require_registration: boolean; require_within_duration: boolean; sanction_lookback_sessions: number; exclude_private_hostel_residents: boolean; require_academic_standing: boolean };
-  pools: Pool[];
-  weights: { merit: number; need: number; need_region: number; need_financial: number };
-  bands: { guaranteed_share: number; lottery_depth: number | null };
-  cohorts: { mode: "fixed" | "proportional"; shares: Record<string, number>; min_department_size: number };
+  gates: { require_registration: boolean; require_within_duration: boolean; exclude_private_hostel_residents: boolean; min_cgpa: number | null; freshers_exempt: boolean; sanction_lookback_sessions: number };
+  grid: { entries: Record<Band, Record<Level, number>>; welfare_extra_entries: number };
+  reps: { share_of_beds: number };
+  cohorts: { shares: Record<string, number> };
+  squatters: { share_of_beds: number };
   occupancy: { offer_days: number; arrival_days: number; reoffer_hours: number; audit_rate: number; release_fee_share: number; absences_before_case: number };
 };
 export type Explanation = {
-  applicant_id: string; status: "allocated" | "waitlisted" | "ineligible"; reasons: string[]; segment: string | null; cohort: string | null;
-  route: string | null; merit_pct: number | null; need_index: number | null; need_pct: number | null; priority: number | null;
-  rank_in_cohort: number | null; cohort_size: number | null; cohort_capacity: number | null; guaranteed_cutoff: number | null;
-  ticket: string | null; hall_id: string | null; outside_preferences: boolean; waitlist_position: number | null;
+  applicant_id: string; status: "allocated" | "squatter" | "waitlisted" | "ineligible"; reasons: string[];
+  segment: string | null; group: string | null; route: string | null; location_band: Band | null; finance_level: Level | null;
+  welfare: boolean; entries: number | null; ticket: string | null; draw_key: number | null; draw_position: number | null;
+  segment_eligible: number | null; segment_beds: number | null; hall_id: string | null; outside_preferences: boolean;
+  waitlist_position: number | null;
 };
-export type CohortReport = { cohort: string; applicants: number; capacity: number; guaranteed: number; lottery_entrants: number; lottery_winners: number; spillover_in: number; guaranteed_cutoff: number | null; lottery_floor: number | null };
+export type SegmentReport = {
+  segment: string; beds: number; eligible: number; average_entries: number | null; reps_capacity: number; reps_members: number;
+  reps_allocated: number; cohort_shares: Record<string, { capacity: number; allocated: number }>; draw_allocated: number;
+  squatter_capacity: number; squatters: number; waitlisted: number; last_bed_position: number | null;
+};
 export type Result = {
-  explanations: Map<string, Explanation>; assignments: Map<string, string>; waitlists: Record<string, string[]>;
-  cohorts: CohortReport[]; pools: Record<string, Record<string, { capacity: number; members: number; allocated: number }>>; manifest: Record<string, any>;
+  explanations: Map<string, Explanation>; assignments: Map<string, string>; squatterAssignments: Map<string, string>;
+  waitlists: Record<string, string[]>; segments: SegmentReport[]; manifest: Record<string, any>;
 };
 
-export const ENGINE_VERSION = "2.0.0";
+export const ENGINE_VERSION = "3.0.0";
 
 export function groupOf(a: Applicant) {
   if (a.campus === "cmul") return "cmul";
@@ -40,89 +49,93 @@ export function groupOf(a: Applicant) {
   return "continuing";
 }
 
-// ---------- policy
-const gatesDefault = () => ({ require_registration: true, require_within_duration: true, sanction_lookback_sessions: 2, exclude_private_hostel_residents: true, require_academic_standing: false });
-const occDefault = () => ({ offer_days: 7, arrival_days: 10, reoffer_hours: 48, audit_rate: 0.05, release_fee_share: 0.1, absences_before_case: 2 });
-const cohortsDefault = (): Policy["cohorts"] => ({ mode: "fixed", shares: { new: 0.3, continuing: 0.45, final: 0.25 }, min_department_size: 20 });
+export const LOCATION_LABELS: Record<string, string> = { near: "Lagos, near Akoka", middle: "Lagos, middle distance", far: "Lagos, far from Akoka", outside: "Outside Lagos" };
+export const FINANCE_LABELS: Record<string, string> = { lower: "Lower financial need", some: "Some financial need", high: "High financial need" };
+export const GROUP_LABELS: Record<string, string> = { new: "New entrants", continuing: "Continuing", final: "Final year", cmul: "College of Medicine" };
+export const ROUTE_LABELS: Record<string, string> = {
+  reps_pool: "Student representatives pool", cohort_share: "Reserved share for your year group", draw: "General draw",
+  squatter: "Registered squatter place", waitlist: "Waiting list",
+};
 
-export function makePolicy(p: Partial<Policy> & { name: string }): Policy {
+// ---------- policy
+const defaultGrid = (): Policy["grid"]["entries"] => ({
+  near: { lower: 1, some: 1, high: 2 }, middle: { lower: 1, some: 2, high: 3 },
+  far: { lower: 2, some: 3, high: 4 }, outside: { lower: 3, some: 4, high: 5 },
+});
+const flatGrid = (n: number) => Object.fromEntries(BANDS.map((b) => [b, { lower: n, some: n, high: n }])) as Policy["grid"]["entries"];
+const gatesDefault = (): Policy["gates"] => ({ require_registration: true, require_within_duration: true, exclude_private_hostel_residents: true, min_cgpa: 3.0, freshers_exempt: true, sanction_lookback_sessions: 0 });
+const occDefault = () => ({ offer_days: 7, arrival_days: 10, reoffer_hours: 48, audit_rate: 0.05, release_fee_share: 0.1, absences_before_case: 2 });
+
+type PolicyInput = { name: string; description?: string; version?: string; gates?: Partial<Policy["gates"]>; grid?: Partial<Policy["grid"]>;
+  reps?: Partial<Policy["reps"]>; cohorts?: Partial<Policy["cohorts"]>; squatters?: Partial<Policy["squatters"]>; occupancy?: Partial<Policy["occupancy"]> };
+
+export function makePolicy(p: PolicyInput): Policy {
   return {
-    name: p.name, version: p.version ?? "1", description: p.description ?? "",
+    name: p.name, version: p.version ?? "3", description: p.description ?? "",
     gates: { ...gatesDefault(), ...(p.gates ?? {}) },
-    pools: (p.pools ?? []).map((x) => ({ ...x, enabled: x.enabled ?? true })),
-    weights: { merit: 0.5, need: 0.5, need_region: 0.6, need_financial: 0.4, ...(p.weights ?? {}) },
-    bands: { guaranteed_share: 0.5, lottery_depth: 2.0, ...(p.bands ?? {}) },
-    cohorts: { ...cohortsDefault(), ...(p.cohorts ?? {}) },
+    grid: { entries: p.grid?.entries ?? defaultGrid(), welfare_extra_entries: p.grid?.welfare_extra_entries ?? 1 },
+    reps: { share_of_beds: 0.01, ...(p.reps ?? {}) },
+    cohorts: { shares: { ...(p.cohorts?.shares ?? {}) } },
+    squatters: { share_of_beds: 0.5, ...(p.squatters ?? {}) },
     occupancy: { ...occDefault(), ...(p.occupancy ?? {}) },
   };
 }
 
 export function validatePolicy(p: Policy): string | null {
-  const w = p.weights;
   if (!p.name?.trim()) return "Give the policy a name";
-  if (w.merit + w.need <= 0) return "Merit and need weights cannot both be zero";
-  if (w.need > 0 && w.need_region + w.need_financial <= 0) return "Need components cannot both be zero when need has weight";
-  if (p.bands.guaranteed_share < 0 || p.bands.guaranteed_share > 1) return "Guaranteed share must be between 0 and 1";
-  if (p.bands.lottery_depth !== null && p.bands.lottery_depth < 1) return "Lottery depth must be at least 1";
-  if (p.pools.filter((x) => x.enabled).reduce((s, x) => s + x.share_of_beds, 0) > 0.25) return "Reserved pools cannot take more than 25% of beds";
+  for (const b of BANDS) for (const l of LEVELS) {
+    const n = p.grid.entries?.[b]?.[l];
+    if (!Number.isInteger(n) || n < 1 || n > 10) return `Grid cell ${b}/${l} must be a whole number from 1 to 10`;
+  }
+  if (p.gates.min_cgpa !== null && (p.gates.min_cgpa < 0 || p.gates.min_cgpa > 5)) return "The CGPA threshold must be between 0 and 5";
+  if (p.reps.share_of_beds < 0 || p.reps.share_of_beds > 0.05) return "The reps pool must be between 0 and 5% of beds";
+  if (p.squatters.share_of_beds < 0 || p.squatters.share_of_beds > 1) return "Squatter places must be between 0 and 1 times bed capacity";
+  const shares = Object.entries(p.cohorts.shares ?? {});
+  if (shares.some(([g, s]) => !["new", "final"].includes(g) || s < 0 || s > 0.6)) return "Year group shares are for new or final only, each between 0 and 0.6";
+  if (shares.reduce((t, [, s]) => t + s, 0) > 0.8) return "Year group shares cannot take more than 80% of beds";
+  if (p.reps.share_of_beds + shares.reduce((t, [, s]) => t + s, 0) > 0.85) return "Reps and year group shares together cannot take more than 85% of beds";
   return null;
 }
 
 function canonicalJSON(v: any): string {
-  if (v === null || typeof v !== "object") return typeof v === "number" ? pyNum(v) : JSON.stringify(v);
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
   if (Array.isArray(v)) return "[" + v.map(canonicalJSON).join(",") + "]";
   return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + canonicalJSON(v[k])).join(",") + "}";
 }
-function pyNum(n: number) { return Number.isInteger(n) ? String(n) : String(n); }
 
 export const policyHash = (p: Policy) => sha256(canonicalJSON(p));
 
 export function presetPolicies(): Policy[] {
-  const pools: Pool[] = [
-    { id: "medical", label: "Medical and disability need", share_of_beds: 0.02, enabled: true },
-    { id: "international", label: "International students", share_of_beds: 0.01, enabled: true },
-    { id: "discretion", label: "Discretion (capped, logged)", share_of_beds: 0.015, enabled: true },
-  ];
   return [
-    makePolicy({ name: "Current ballot", description: "Random draw among eligible applicants, as UNILAG runs it today. No pools, no priority.", pools: [], bands: { guaranteed_share: 0, lottery_depth: null }, cohorts: { ...cohortsDefault(), mode: "proportional" } }),
-    makePolicy({ name: "HAOS balanced", description: "Equal weight on merit and need. Half of each cohort's beds by priority, the rest by lottery among the next applicants.", pools }),
-    makePolicy({ name: "Merit first", description: "Merit carries most of the weight and most beds go by priority.", pools, weights: { merit: 0.8, need: 0.2, need_region: 0.6, need_financial: 0.4 }, bands: { guaranteed_share: 0.7, lottery_depth: 1.6 } }),
-    makePolicy({ name: "Need first", description: "Need carries most of the weight, with region weighted above finances.", pools, weights: { merit: 0.3, need: 0.7, need_region: 0.6, need_financial: 0.4 } }),
-    makePolicy({ name: "Strict ranking", description: "Every bed by priority with no lottery, close to the v1 design. Shown for comparison.", pools, weights: { merit: 0.6, need: 0.4, need_region: 0.6, need_financial: 0.4 }, bands: { guaranteed_share: 1, lottery_depth: 1 } }),
+    makePolicy({ name: "Current ballot", description: "Random draw with one entry each, as UNILAG runs it today. No academic threshold, no reps pool, no squatter places.",
+      gates: { min_cgpa: null }, grid: { entries: flatGrid(1), welfare_extra_entries: 0 }, reps: { share_of_beds: 0 }, squatters: { share_of_beds: 0 } }),
+    makePolicy({ name: "HAOS v3", description: "CGPA 3.0 threshold, need grid from 1 to 5 entries, a 1% reps pool and squatter places at half of bed capacity." }),
+    makePolicy({ name: "HAOS v3, threshold 2.5", description: "As HAOS v3 with the academic threshold lowered to 2.5.", gates: { min_cgpa: 2.5 } }),
+    makePolicy({ name: "HAOS v3, steeper grid", description: "As HAOS v3 with a wider spread of entries, from 1 to 8, so high need students gain more.",
+      grid: { entries: { near: { lower: 1, some: 1, high: 3 }, middle: { lower: 1, some: 2, high: 4 }, far: { lower: 2, some: 4, high: 6 }, outside: { lower: 3, some: 5, high: 8 } } } }),
+    makePolicy({ name: "HAOS v3, year group shares", description: "As HAOS v3 with 25% of beds drawn among new entrants and 20% among final year students first.",
+      cohorts: { shares: { new: 0.25, final: 0.2 } } }),
   ];
 }
 
 // ---------- lottery
 export const commit = (seed: string) => sha256(seed);
 export const finalSeed = (revealed: string, inputHash: string) => sha256(`${revealed}:${inputHash}`);
-export const ticket = (final: string, id: string, scope = "") => sha256(scope ? `${final}:${scope}:${id}` : `${final}:${id}`);
+export const ticket = (final: string, id: string) => sha256(`${final}:${id}`);
+export const ticketUnit = (t: string) => (parseInt(t.slice(0, 13), 16) + 0.5) / 16 ** 13;
+export const drawKey = (t: string, entries: number) => Math.log(ticketUnit(t)) / entries;
 export function newSeed() {
   const b = new Uint8Array(32);
   crypto.getRandomValues(b);
   return Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 export function snapshotHash(apps: Applicant[], halls: Hall[]) {
-  const a = [...apps].sort((x, y) => (x.id < y.id ? -1 : 1)).map((x) => ({ ...x, pools: [...x.pools].sort() }));
+  const a = [...apps].sort((x, y) => (x.id < y.id ? -1 : 1));
   const h = [...halls].sort((x, y) => (x.id < y.id ? -1 : 1));
   return sha256(canonicalJSON({ applicants: a, halls: h }));
 }
 
 // ---------- helpers
-export function percentiles(values: Map<string, number>): Map<string, number> {
-  const n = values.size;
-  const out = new Map<string, number>();
-  const ordered = [...values.entries()].sort((a, b) => a[1] - b[1]);
-  let i = 0;
-  while (i < n) {
-    let j = i;
-    while (j + 1 < n && ordered[j + 1][1] === ordered[i][1]) j++;
-    const mid = (i + j) / 2 + 0.5;
-    for (let k = i; k <= j; k++) out.set(ordered[k][0], mid / n);
-    i = j + 1;
-  }
-  return out;
-}
-
 export function apportion(total: number, weights: Record<string, number>): Record<string, number> {
   const keys = Object.keys(weights).filter((k) => weights[k] > 0);
   const out: Record<string, number> = Object.fromEntries(Object.keys(weights).map((k) => [k, 0]));
@@ -130,7 +143,7 @@ export function apportion(total: number, weights: Record<string, number>): Recor
   const s = keys.reduce((t, k) => t + weights[k], 0);
   const raw = Object.fromEntries(keys.map((k) => [k, (total * weights[k]) / s]));
   keys.forEach((k) => (out[k] = Math.floor(raw[k])));
-  let left = total - keys.reduce((t, k) => t + out[k], 0);
+  const left = total - keys.reduce((t, k) => t + out[k], 0);
   [...keys].sort((a, b) => (raw[b] - out[b]) - (raw[a] - out[a]) || (a < b ? -1 : 1)).slice(0, left).forEach((k) => out[k]++);
   return out;
 }
@@ -139,221 +152,167 @@ export function checkGates(a: Applicant, p: Policy): string[] {
   const g = p.gates, r: string[] = [];
   if (g.require_registration && !a.registered) r.push("not_registered");
   if (g.require_within_duration && !a.within_duration) r.push("beyond_programme_duration");
-  if (g.sanction_lookback_sessions && a.sanction_sessions_ago !== null && a.sanction_sessions_ago < g.sanction_lookback_sessions) r.push("recent_serious_sanction");
   if (g.exclude_private_hostel_residents && a.excluded_hostel) r.push("resident_in_excluded_hostel");
-  if (g.require_academic_standing && !a.standing_ok) r.push("below_academic_standing");
+  if (g.min_cgpa !== null && !(a.new_entrant && g.freshers_exempt)) {
+    if (a.cgpa === null) r.push("no_cgpa_record");
+    else if (a.cgpa < g.min_cgpa) r.push("below_academic_threshold");
+  }
+  if (g.sanction_lookback_sessions && a.sanction_sessions_ago !== null && a.sanction_sessions_ago < g.sanction_lookback_sessions) r.push("recent_serious_sanction");
   return r;
 }
 
-function meritPercentiles(apps: Applicant[], minSize: number) {
-  const byDept = new Map<string, Applicant[]>();
-  for (const a of apps) {
-    const k = [a.faculty, a.department, a.level, a.new_entrant].join("|");
-    (byDept.get(k) ?? byDept.set(k, []).get(k)!).push(a);
-  }
-  const groups = new Map<string, Applicant[]>();
-  for (const [k, members] of byDept) {
-    const [fac, , level, nw] = k.split("|");
-    const key = members.length >= minSize ? k : [fac, "*", level, nw].join("|");
-    (groups.get(key) ?? groups.set(key, []).get(key)!).push(...members);
-  }
-  const out = new Map<string, number>();
-  for (const members of groups.values()) percentiles(new Map(members.map((a) => [a.id, a.merit_raw]))).forEach((v, k) => out.set(k, v));
-  return out;
+export function entriesFor(p: Policy, a: Applicant) {
+  return a.welfare ? p.grid.entries[a.location_band].high + p.grid.welfare_extra_entries : p.grid.entries[a.location_band][a.finance_level];
 }
 
-const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
 const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+function match(order: string[], halls: Hall[], capacity: Record<string, number>, byId: Map<string, Applicant>) {
+  const left = { ...capacity };
+  const ids = [...halls].sort((a, b) => cmpStr(a.id, b.id)).map((h) => h.id);
+  const out = new Map<string, [string, boolean]>();
+  for (const aid of order) {
+    const a = byId.get(aid)!;
+    let choice = a.hall_prefs.find((h) => (left[h] ?? 0) > 0) ?? null;
+    let outside = false;
+    if (choice === null) {
+      const open = ids.filter((h) => left[h] > 0).sort((x, y) => left[y] - left[x] || cmpStr(x, y));
+      if (!open.length) continue;
+      choice = open[0];
+      outside = true;
+    }
+    left[choice]--;
+    out.set(aid, [choice, outside]);
+  }
+  return out;
+}
 
 // ---------- main
 export function allocate(apps: Applicant[], halls: Hall[], policy: Policy, revealedSeed: string, opts: { seedCommitment?: string; inputHash?: string } = {}): Result {
   if (opts.seedCommitment && commit(revealedSeed) !== opts.seedCommitment) throw new Error("revealed seed does not match the published commitment");
   const inputHash = opts.inputHash ?? snapshotHash(apps, halls);
   const fseed = finalSeed(revealedSeed, inputHash);
-  const tickets = new Map(apps.map((a) => [a.id, ticket(fseed, a.id)]));
-  const ex = new Map<string, Explanation>();
-  for (const a of apps) ex.set(a.id, {
-    applicant_id: a.id, status: "waitlisted", reasons: [], segment: null, cohort: null, route: null, merit_pct: null, need_index: null,
-    need_pct: null, priority: null, rank_in_cohort: null, cohort_size: null, cohort_capacity: null, guaranteed_cutoff: null,
-    ticket: tickets.get(a.id)!, hall_id: null, outside_preferences: false, waitlist_position: null,
-  });
-
-  const eligible: Applicant[] = [];
-  for (const a of apps) {
-    const reasons = checkGates(a, policy);
-    const e = ex.get(a.id)!;
-    if (reasons.length) { e.status = "ineligible"; e.reasons = reasons; e.ticket = null; } else eligible.push(a);
-  }
-  const merit = meritPercentiles(eligible, policy.cohorts.min_department_size);
-  for (const a of eligible) ex.get(a.id)!.merit_pct = r6(merit.get(a.id)!);
-
-  const segBeds: Record<string, number> = {}, segHalls: Record<string, Hall[]> = {};
-  for (const h of halls) {
-    const s = `${h.gender}/${h.campus}`;
-    segBeds[s] = (segBeds[s] ?? 0) + h.capacity;
-    (segHalls[s] ??= []).push(h);
-  }
-  const segMembers: Record<string, Applicant[]> = {};
-  for (const a of eligible) {
-    const s = `${a.gender}/${a.campus}`;
-    ex.get(a.id)!.segment = s;
-    (segMembers[s] ??= []).push(a);
-  }
-
-  const selected: Record<string, [number, string][]> = {};
-  const waitlists: Record<string, string[]> = {};
-  const cohortReports: CohortReport[] = [];
-  const poolReports: Result["pools"] = {};
-  const w = policy.weights;
-  const wsum = w.merit + w.need;
-  const nsum = w.need_region + w.need_financial || 1;
-
-  for (const seg of Object.keys(segBeds).sort()) {
-    const beds = segBeds[seg];
-    const members = segMembers[seg] ?? [];
-    const taken = new Set<string>();
-    selected[seg] = [];
-    let poolUsed = 0, poolOrder = 0;
-    poolReports[seg] = {};
-    for (const pool of policy.pools) {
-      if (!pool.enabled) continue;
-      const cap = Math.floor(pool.share_of_beds * beds);
-      const cands = members.filter((a) => a.pools.includes(pool.id) && !taken.has(a.id))
-        .map((a) => [ticket(fseed, a.id, `pool:${pool.id}`), a] as const).sort((x, y) => cmpStr(x[0], y[0])).map((x) => x[1]);
-      const winners = cands.slice(0, cap);
-      for (const a of winners) {
-        taken.add(a.id);
-        ex.get(a.id)!.route = `pool:${pool.id}`;
-        selected[seg].push([-1 + poolOrder * 1e-6, a.id]);
-        poolOrder++;
-      }
-      for (const a of cands.slice(cap)) ex.get(a.id)!.reasons.push(`pool_${pool.id}_full`);
-      poolUsed += winners.length;
-      poolReports[seg][pool.id] = { capacity: cap, members: cands.length, allocated: winners.length };
-    }
-    const remaining = beds - poolUsed;
-
-    const byGroup: Record<string, Applicant[]> = {};
-    for (const a of members) if (!taken.has(a.id)) (byGroup[groupOf(a)] ??= []).push(a);
-    const groups = Object.keys(byGroup).sort();
-    let cw: Record<string, number>;
-    if (seg.endsWith("/cmul") || policy.cohorts.mode === "proportional") cw = Object.fromEntries(groups.map((g) => [g, byGroup[g].length]));
-    else {
-      cw = Object.fromEntries(groups.map((g) => [g, policy.cohorts.shares[g] ?? 0]));
-      if (Object.values(cw).reduce((s, x) => s + x, 0) <= 0) cw = Object.fromEntries(groups.map((g) => [g, byGroup[g].length]));
-    }
-    const caps = apportion(remaining, cw);
-
-    const cohortWait: Record<string, string[]> = {}, cohortSel: Record<string, string[]> = {};
-    let spare = remaining;
-    for (const g of groups) {
-      const cohort = byGroup[g];
-      const cname = `${seg}/${g}`;
-      const cap = caps[g] ?? 0;
-      const needRaw = new Map(cohort.map((a) => [a.id, (w.need_region * a.region_band + w.need_financial * a.financial_tier) / nsum]));
-      const needPct = percentiles(needRaw);
-      const mpct = percentiles(new Map(cohort.map((a) => [a.id, merit.get(a.id)!])));
-      const prio = new Map(cohort.map((a) => [a.id, (w.merit * mpct.get(a.id)! + w.need * needPct.get(a.id)!) / wsum]));
-      const ranked = [...cohort].sort((x, y) => prio.get(y.id)! - prio.get(x.id)! || cmpStr(tickets.get(x.id)!, tickets.get(y.id)!));
-      const n = ranked.length;
-      ranked.forEach((a, i) => {
-        const e = ex.get(a.id)!;
-        e.cohort = cname; e.need_index = r6(needRaw.get(a.id)!); e.need_pct = r6(needPct.get(a.id)!); e.priority = r6(prio.get(a.id)!);
-        e.rank_in_cohort = i + 1; e.cohort_size = n; e.cohort_capacity = cap;
-      });
-      const gCount = Math.min(n, Math.floor(policy.bands.guaranteed_share * cap));
-      const guaranteed = ranked.slice(0, gCount);
-      const depth = policy.bands.lottery_depth;
-      const lotEnd = depth === null ? n : Math.min(n, Math.max(cap, Math.ceil(depth * cap)));
-      const poolL = ranked.slice(gCount, lotEnd).sort((x, y) => cmpStr(tickets.get(x.id)!, tickets.get(y.id)!));
-      const seats = cap - gCount;
-      const winners = poolL.slice(0, seats), losers = poolL.slice(seats), below = ranked.slice(lotEnd);
-      guaranteed.forEach((a) => (ex.get(a.id)!.route = "guaranteed"));
-      winners.forEach((a) => (ex.get(a.id)!.route = "lottery_won"));
-      losers.forEach((a) => (ex.get(a.id)!.route = "lottery_lost"));
-      below.forEach((a) => (ex.get(a.id)!.route = "below_lottery"));
-      cohortSel[g] = [...guaranteed, ...winners].map((a) => a.id);
-      cohortWait[g] = [...losers, ...below].map((a) => a.id);
-      spare -= cohortSel[g].length;
-      const cutoff = guaranteed.length ? prio.get(guaranteed[guaranteed.length - 1].id)! : null;
-      cohort.forEach((a) => (ex.get(a.id)!.guaranteed_cutoff = cutoff === null ? null : r6(cutoff)));
-      cohortReports.push({
-        cohort: cname, applicants: n, capacity: cap, guaranteed: guaranteed.length, lottery_entrants: poolL.length,
-        lottery_winners: winners.length, spillover_in: 0, guaranteed_cutoff: cutoff === null ? null : r6(cutoff),
-        lottery_floor: lotEnd > gCount ? r6(prio.get(ranked[lotEnd - 1].id)!) : null,
-      });
-    }
-
-    const merged: [number, string, string, string][] = [];
-    for (const [g, lst] of Object.entries(cohortWait)) {
-      const size = Math.max(1, lst.length);
-      lst.forEach((aid, pos) => merged.push([(pos + 1) / size, tickets.get(aid)!, aid, g]));
-    }
-    merged.sort((a, b) => a[0] - b[0] || cmpStr(a[1], b[1]));
-    const take = Math.max(0, spare);
-    for (const [, , aid, g] of merged.slice(0, take)) {
-      ex.get(aid)!.route = "spillover";
-      cohortSel[g].push(aid);
-      cohortReports.find((r) => r.cohort === `${seg}/${g}`)!.spillover_in++;
-    }
-    for (const lst of Object.values(cohortSel)) {
-      const size = Math.max(1, lst.length);
-      lst.forEach((aid, pos) => selected[seg].push([(pos + 0.5) / size, aid]));
-    }
-    waitlists[seg] = merged.slice(take).map((m) => m[2]);
-    waitlists[seg].forEach((aid, pos) => (ex.get(aid)!.waitlist_position = pos + 1));
-  }
-
   const byId = new Map(apps.map((a) => [a.id, a]));
-  const left = new Map(halls.map((h) => [h.id, h.capacity]));
-  const assignments = new Map<string, string>();
-  for (const [seg, entries] of Object.entries(selected)) {
-    const hallIds = segHalls[seg].map((h) => h.id).sort();
-    entries.sort((a, b) => a[0] - b[0] || cmpStr(tickets.get(a[1])!, tickets.get(b[1])!));
-    for (const [, aid] of entries) {
-      const a = byId.get(aid)!;
-      let choice = a.hall_prefs.find((h) => hallIds.includes(h) && (left.get(h) ?? 0) > 0) ?? null;
-      let outside = false;
-      if (!choice) {
-        const open = hallIds.filter((h) => left.get(h)! > 0).sort((x, y) => left.get(y)! - left.get(x)! || cmpStr(x, y));
-        if (!open.length) continue;
-        choice = open[0]; outside = true;
-      }
-      left.set(choice, left.get(choice)! - 1);
-      assignments.set(aid, choice);
-      const e = ex.get(aid)!;
-      e.status = "allocated"; e.hall_id = choice; e.outside_preferences = outside; e.waitlist_position = null;
-    }
+  const ex = new Map<string, Explanation>();
+  const keys = new Map<string, number>();
+  const tickets = new Map<string, string>();
+  const eligible: Applicant[] = [];
+
+  for (const a of apps) {
+    const e: Explanation = {
+      applicant_id: a.id, status: "waitlisted", reasons: [], segment: `${a.gender}/${a.campus}`, group: groupOf(a), route: null,
+      location_band: a.location_band, finance_level: a.finance_level, welfare: a.welfare, entries: null, ticket: null, draw_key: null,
+      draw_position: null, segment_eligible: null, segment_beds: null, hall_id: null, outside_preferences: false, waitlist_position: null,
+    };
+    ex.set(a.id, e);
+    const reasons = checkGates(a, policy);
+    if (reasons.length) { e.status = "ineligible"; e.reasons = reasons; continue; }
+    const t = ticket(fseed, a.id);
+    const n = entriesFor(policy, a);
+    tickets.set(a.id, t);
+    keys.set(a.id, drawKey(t, n));
+    e.entries = n; e.ticket = t; e.draw_key = Math.round(keys.get(a.id)! * 1e12) / 1e12;
+    eligible.push(a);
   }
 
-  const lines = [...ex.keys()].map((aid) => `${aid}:${assignments.get(aid) ?? ""}:${ex.get(aid)!.status}`).sort();
+  const segHalls = new Map<string, Hall[]>();
+  for (const h of halls) { const s = `${h.gender}/${h.campus}`; (segHalls.get(s) ?? segHalls.set(s, []).get(s)!).push(h); }
+  const segMembers = new Map<string, Applicant[]>();
+  for (const a of eligible) { const s = `${a.gender}/${a.campus}`; (segMembers.get(s) ?? segMembers.set(s, []).get(s)!).push(a); }
+  for (const [seg, m] of segMembers) if (!segHalls.has(seg)) m.forEach((a) => ex.get(a.id)!.reasons.push("no_halls_for_segment"));
+
+  const assignments = new Map<string, string>();
+  const squatterAssignments = new Map<string, string>();
+  const waitlists: Record<string, string[]> = {};
+  const segments: SegmentReport[] = [];
+
+  for (const seg of [...segHalls.keys()].sort()) {
+    const shalls = segHalls.get(seg)!;
+    const beds = shalls.reduce((s, h) => s + h.capacity, 0);
+    const members = segMembers.get(seg) ?? [];
+    const order = [...members].sort((x, y) => keys.get(y.id)! - keys.get(x.id)! || cmpStr(tickets.get(x.id)!, tickets.get(y.id)!)).map((a) => a.id);
+    order.forEach((aid, i) => { const e = ex.get(aid)!; e.draw_position = i + 1; e.segment_eligible = order.length; e.segment_beds = beds; });
+    const taken = new Map<string, string>();
+
+    const repsCap = Math.floor(policy.reps.share_of_beds * beds);
+    const reps = order.filter((aid) => byId.get(aid)!.rep);
+    reps.slice(0, repsCap).forEach((aid) => taken.set(aid, "reps_pool"));
+
+    const shareReport: Record<string, { capacity: number; allocated: number }> = {};
+    if (seg.endsWith("/main")) {
+      for (const [g, share] of Object.entries(policy.cohorts.shares).sort()) {
+        const cap = Math.floor(share * beds);
+        let got = 0;
+        for (const aid of order) {
+          if (got >= cap) break;
+          if (!taken.has(aid) && groupOf(byId.get(aid)!) === g) { taken.set(aid, "cohort_share"); got++; }
+        }
+        shareReport[g] = { capacity: cap, allocated: got };
+      }
+    }
+
+    let left = beds - taken.size;
+    for (const aid of order) {
+      if (left <= 0) break;
+      if (!taken.has(aid)) { taken.set(aid, "draw"); left--; }
+    }
+
+    const squatCap = Math.floor(policy.squatters.share_of_beds * beds);
+    const squatters: string[] = [];
+    for (const aid of order) {
+      if (squatters.length >= squatCap) break;
+      if (!taken.has(aid)) squatters.push(aid);
+    }
+    const squatSet = new Set(squatters);
+    const rest = order.filter((aid) => !taken.has(aid) && !squatSet.has(aid));
+    waitlists[seg] = [...squatters, ...rest];
+    waitlists[seg].forEach((aid, i) => { const e = ex.get(aid)!; e.waitlist_position = i + 1; e.route = squatSet.has(aid) ? "squatter" : "waitlist"; });
+
+    const bedOrder = order.filter((aid) => taken.has(aid));
+    for (const [aid, [hid, outside]] of match(bedOrder, shalls, Object.fromEntries(shalls.map((h) => [h.id, h.capacity])), byId)) {
+      assignments.set(aid, hid);
+      const e = ex.get(aid)!;
+      e.status = "allocated"; e.route = taken.get(aid)!; e.hall_id = hid; e.outside_preferences = outside;
+    }
+    const squatCaps = apportion(squatCap, Object.fromEntries(shalls.map((h) => [h.id, h.capacity])));
+    for (const [aid, [hid, outside]] of match(squatters, shalls, squatCaps, byId)) {
+      squatterAssignments.set(aid, hid);
+      const e = ex.get(aid)!;
+      e.status = "squatter"; e.hall_id = hid; e.outside_preferences = outside;
+    }
+
+    const entries = order.map((aid) => ex.get(aid)!.entries!);
+    const drawPositions = bedOrder.filter((aid) => taken.get(aid) === "draw").map((aid) => ex.get(aid)!.draw_position!);
+    segments.push({
+      segment: seg, beds, eligible: order.length,
+      average_entries: entries.length ? Math.round((entries.reduce((s, x) => s + x, 0) / entries.length) * 1e4) / 1e4 : null,
+      reps_capacity: repsCap, reps_members: reps.length, reps_allocated: [...taken.values()].filter((r) => r === "reps_pool").length,
+      cohort_shares: shareReport, draw_allocated: [...taken.values()].filter((r) => r === "draw").length,
+      squatter_capacity: squatCap, squatters: squatters.length, waitlisted: rest.length,
+      last_bed_position: drawPositions.length ? Math.max(...drawPositions) : null,
+    });
+  }
+
+  const lines = [...ex.keys()].map((aid) => `${aid}:${assignments.get(aid) ?? squatterAssignments.get(aid) ?? ""}:${ex.get(aid)!.status}`).sort();
   const manifest = {
     engine_version: ENGINE_VERSION, policy_name: policy.name, policy_hash: policyHash(policy), input_hash: inputHash,
     seed_commitment: opts.seedCommitment ?? commit(revealedSeed), revealed_seed: revealedSeed, final_seed: fseed,
-    applicants: apps.length, eligible: eligible.length, beds: halls.reduce((s, h) => s + h.capacity, 0), allocated: assignments.size,
-    outcome_hash: sha256(lines.join("\n")),
+    applicants: apps.length, eligible: eligible.length, beds: halls.reduce((s, h) => s + h.capacity, 0),
+    allocated: assignments.size, squatters: squatterAssignments.size, outcome_hash: sha256(lines.join("\n")),
   };
-  return { explanations: ex, assignments, waitlists, cohorts: cohortReports, pools: poolReports, manifest };
+  return { explanations: ex, assignments, squatterAssignments, waitlists, segments, manifest };
 }
 
 // ---------- simulator
-export function regionLabel(band: number) {
-  if (band >= 0.95) return "Outside Lagos";
-  if (band >= 0.55) return "Lagos, far";
-  if (band >= 0.25) return "Lagos, middle";
-  return "Lagos, near";
-}
-export const FIN_LABELS: Record<string, string> = { "0": "No signal", "0.5": "Verified external signal", "1": "Welfare case" };
-const GROUP_LABELS: Record<string, string> = { new: "New entrants", continuing: "Continuing", final: "Final year", cmul: "College of Medicine" };
-
-function rates(apps: Applicant[], allocated: Set<string>, key: (a: Applicant) => string) {
-  const tot: Record<string, number> = {}, got: Record<string, number> = {};
+function rates(apps: Applicant[], allocated: Set<string>, squatters: Set<string>, key: (a: Applicant) => string) {
+  const tot: Record<string, number> = {}, got: Record<string, number> = {}, sq: Record<string, number> = {};
   for (const a of apps) {
     const k = key(a);
     tot[k] = (tot[k] ?? 0) + 1;
     if (allocated.has(a.id)) got[k] = (got[k] ?? 0) + 1;
+    else if (squatters.has(a.id)) sq[k] = (sq[k] ?? 0) + 1;
   }
-  return Object.keys(tot).sort().map((k) => ({ group: k, applicants: tot[k], allocated: got[k] ?? 0, rate: Math.round(((got[k] ?? 0) / tot[k]) * 1e4) / 1e4 }));
+  return Object.keys(tot).sort().map((k) => ({ group: k, applicants: tot[k], allocated: got[k] ?? 0, squatters: sq[k] ?? 0, rate: Math.round(((got[k] ?? 0) / tot[k]) * 1e4) / 1e4 }));
 }
 
 export function mulberry32(seed: number) {
@@ -369,16 +328,15 @@ export function gauss(rng: () => number, mu: number, sd: number) {
   return mu + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
+const UP: Record<string, Level> = { lower: "some", some: "high" };
+
 export function evaluate(apps: Applicant[], halls: Hall[], policy: Policy, seed: string, sensitivitySeeds = 1) {
   const result = allocate(apps, halls, policy, seed);
   const allocated = new Set(result.assignments.keys());
+  const squatters = new Set(result.squatterAssignments.keys());
   const eligible = apps.filter((a) => result.explanations.get(a.id)!.status !== "ineligible");
   const routes: Record<string, number> = {};
-  for (const aid of allocated) {
-    const r = result.explanations.get(aid)!.route ?? "unknown";
-    const k = r.startsWith("pool:") ? "pool" : r;
-    routes[k] = (routes[k] ?? 0) + 1;
-  }
+  for (const aid of allocated) { const r = result.explanations.get(aid)!.route ?? "unknown"; routes[r] = (routes[r] ?? 0) + 1; }
   const byId = new Map(apps.map((a) => [a.id, a]));
   let first = 0, outside = 0;
   for (const [aid, hid] of result.assignments) {
@@ -392,31 +350,35 @@ export function evaluate(apps: Applicant[], halls: Hall[], policy: Policy, seed:
     for (const k of allocated) if (alt.has(k)) same++;
     churn.push(1 - same / allocated.size);
   }
+  // Gaming: one in ten students who are not high need claim one financial level higher.
   const rng = mulberry32(7919);
-  const noisy = apps.map((a) => ({ ...a, merit_raw: a.merit_raw + gauss(rng, 0, a.new_entrant ? 1.5 : 0.1) }));
-  const noisyAlloc = allocate(noisy, halls, policy, seed, { inputHash: result.manifest.input_hash }).assignments;
+  const gamed = apps.map((a) => (UP[a.finance_level] && rng() < 0.1 ? { ...a, finance_level: UP[a.finance_level] } : a));
+  const gamedIds = apps.filter((a, i) => a.finance_level !== gamed[i].finance_level).map((a) => a.id);
+  const gamedAlloc = allocate(gamed, halls, policy, seed, { inputHash: result.manifest.input_hash }).assignments;
   let same = 0;
-  for (const k of allocated) if (noisyAlloc.has(k)) same++;
-  const meritQ = (a: Applicant) => {
-    const q = Math.min(4, Math.floor((result.explanations.get(a.id)!.merit_pct ?? 0) * 5));
-    return `Q${q + 1} ` + ["(lowest)", "", "", "", "(highest)"][q];
-  };
+  for (const k of allocated) if (gamedAlloc.has(k)) same++;
+  const before = gamedIds.filter((id) => allocated.has(id)).length / Math.max(1, gamedIds.length);
+  const after = gamedIds.filter((id) => gamedAlloc.has(id)).length / Math.max(1, gamedIds.length);
+  const cell = (a: Applicant) => `${LOCATION_LABELS[a.location_band]}, ${FINANCE_LABELS[a.finance_level].toLowerCase()}`;
   return {
     policy, policy_hash: result.manifest.policy_hash, manifest: result.manifest,
     summary: {
-      applicants: apps.length, eligible: eligible.length, allocated: allocated.size, ineligible: apps.length - eligible.length,
+      applicants: apps.length, eligible: eligible.length, allocated: allocated.size, squatters: squatters.size, ineligible: apps.length - eligible.length,
       first_choice_share: allocated.size ? first / allocated.size : 0, outside_preferences: outside,
       seed_sensitivity: churn.length ? churn.reduce((s, x) => s + x, 0) / churn.length : null,
-      data_noise_sensitivity: allocated.size ? 1 - same / allocated.size : null, routes,
+      misreport_sensitivity: allocated.size ? 1 - same / allocated.size : null,
+      misreport_gain: gamedIds.length ? Math.round((after - before) * 1e4) / 1e4 : null, routes,
     },
     breakdowns: {
-      gender: rates(eligible, allocated, (a) => (a.gender === "F" ? "Female" : "Male")),
-      cohort: rates(eligible, allocated, (a) => GROUP_LABELS[groupOf(a)]),
-      region: rates(eligible, allocated, (a) => regionLabel(a.region_band)),
-      financial: rates(eligible, allocated, (a) => FIN_LABELS[String(a.financial_tier)] ?? String(a.financial_tier)),
-      merit: rates(eligible, allocated, meritQ),
-      faculty: rates(eligible, allocated, (a) => a.faculty),
+      location: rates(apps, allocated, squatters, (a) => LOCATION_LABELS[a.location_band]),
+      finance: rates(apps, allocated, squatters, (a) => FINANCE_LABELS[a.finance_level]),
+      cell: rates(apps, allocated, squatters, cell),
+      cohort: rates(apps, allocated, squatters, (a) => GROUP_LABELS[groupOf(a)]),
+      welfare: rates(apps, allocated, squatters, (a) => (a.welfare ? "Welfare case" : "No welfare case")),
+      rep: rates(apps, allocated, squatters, (a) => (a.rep ? "Student representative" : "Not a representative")),
+      gender: rates(apps, allocated, squatters, (a) => (a.gender === "F" ? "Female" : "Male")),
+      faculty: rates(apps, allocated, squatters, (a) => a.faculty),
     },
-    cohorts: result.cohorts,
+    segments: result.segments,
   };
 }
