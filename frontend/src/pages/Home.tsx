@@ -1,6 +1,8 @@
+import type React from "react";
 import { Link } from "react-router-dom";
 import { api, int } from "../api";
 import { useLoad } from "../components/ui";
+import { SectionLink, useReveal } from "../components/motion";
 
 // Shades of the one blue for the need grid, picked so every number on them passes WCAG AA.
 const TINT: Record<number, string> = { 1: "#dfe6fa", 2: "#b7c6f3", 3: "#8ea6ec", 4: "#5c80e3", 5: "#1d4ed8" };
@@ -61,7 +63,7 @@ function Waffle({ beds, applicants }: { beds: number; applicants: number }) {
   const lit = Math.round((beds / applicants) * 100);
   return (
     <div className="lp-waffle" role="img" aria-label={`Of every 100 applicants, about ${lit} get a bed`}>
-      {Array.from({ length: 100 }, (_, i) => <i key={i} className={i < lit ? "on" : ""} />)}
+      {Array.from({ length: 100 }, (_, i) => <i key={i} className={i < lit ? "on" : ""} style={i < lit ? ({ "--i": i } as React.CSSProperties) : undefined} />)}
     </div>
   );
 }
@@ -76,7 +78,7 @@ function DrawOrder() {
   ];
   const total = parts.reduce((s, p) => s + p.n, 0);
   return (
-    <figure className="lp-order" aria-label="One draw order: the reps pool first, then beds, then squatter places, then the waiting list">
+    <figure className="lp-order" data-reveal aria-label="One draw order: the reps pool first, then beds, then squatter places, then the waiting list">
       <div className="lp-order-ends small"><span>First in the draw</span><span>Last</span></div>
       <div className="lp-order-bar" aria-hidden="true">
         {parts.map((p) => <span key={p.key} className={`seg-${p.key}`} style={{ flexGrow: p.n / total }} />)}
@@ -96,8 +98,8 @@ function Header() {
       <div className="lp-wrap lp-header-row">
         <Link to="/" className="brand" aria-label="HAOS home"><b>HAOS</b></Link>
         <nav className="lp-nav" aria-label="Main">
-          <a href="#what">What we do</a>
-          <a href="#how">How it works</a>
+          <SectionLink to="what">What we do</SectionLink>
+          <SectionLink to="how">How it works</SectionLink>
           <Link to="/public" className="lp-hide-s">Public record</Link>
           <Link to="/login" className="btn">Sign in</Link>
         </nav>
@@ -118,7 +120,7 @@ function Footer({ stage }: { stage?: string }) {
         </div>
         <nav aria-label="The platform">
           <h3>The platform</h3>
-          <ul><li><a href="#what">What we do</a></li><li><a href="#how">How it works</a></li><li><a href="#who">Who it serves</a></li><li><Link to="/public">Public record</Link></li></ul>
+          <ul><li><SectionLink to="what">What we do</SectionLink></li><li><SectionLink to="how">How it works</SectionLink></li><li><SectionLink to="who">Who it serves</SectionLink></li><li><Link to="/public">Public record</Link></li></ul>
         </nav>
         <nav aria-label="Use it">
           <h3>Use it</h3>
@@ -145,6 +147,7 @@ export default function Home() {
   const beds = data?.halls?.reduce((s: number, h: any) => s + h.capacity, 0) ?? 8000;
   const applicants = data?.applicants ?? 35000;
   const per100 = Math.round((beds / applicants) * 100);
+  useReveal();
   return (
     <div className="lp">
       <Header />
@@ -155,7 +158,7 @@ export default function Home() {
             <p className="lp-lede">HAOS replaces the random hostel ballot with a draw weighted by need, explains every result to the student who got it, and checks that each bed is slept in by the person it was given to.</p>
             <div className="row lp-actions">
               <Link to="/register" className="btn primary">Create a test student</Link>
-              <a href="#how">See how it works</a>
+              <SectionLink to="how">See how it works</SectionLink>
             </div>
             <p className="small muted">Or <Link to="/login">sign in</Link> with a test account: every sign in page lists them.</p>
           </div>
@@ -167,7 +170,7 @@ export default function Home() {
         </section>
 
         <section className="lp-band">
-          <div className="lp-wrap lp-problem">
+          <div className="lp-wrap lp-problem" data-reveal>
             <div>
               <h2><span className="stub">{int(beds)}</span> beds for <span className="stub">{int(applicants)}</span> applicants</h2>
               <p>Out of every 100 students who apply, about {per100} get a bed. No allocation method changes that number. What a method decides is which {per100}.</p>
@@ -181,8 +184,8 @@ export default function Home() {
         </section>
 
         <section id="what" className="lp-wrap lp-section">
-          <h2 className="lp-h2">What HAOS does</h2>
-          <div className="lp-feature lp-feature-wide">
+          <h2 className="lp-h2" data-reveal>What HAOS does</h2>
+          <div className="lp-feature lp-feature-wide" data-reveal>
             <div>
               <h3>Need decides who gets a bed</h3>
               <p>Returning students must meet an academic threshold; new entrants count as meeting it. After that, where a student lives during term and their financial need set how many entries they hold in one draw. A confirmed welfare case adds one more. More entries give better odds, never a guarantee, so nobody is shut out by luck alone and nobody is promised a bed.</p>
@@ -200,7 +203,7 @@ export default function Home() {
           </div>
 
           <div className="lp-feature-pair">
-            <div className="lp-feature">
+            <div className="lp-feature" data-reveal>
               <h3>Every bed stays with its student</h3>
               <p>The student shows a bed tag at the hall desk and the officer checks their face against their ID. Rooms are checked at random through the session. A student who no longer needs a bed can hand it back for a part refund, and every freed bed goes straight to the next student in line.</p>
               <div className="bedtag lp-tag" aria-label="Sample bed tag">
@@ -211,7 +214,7 @@ export default function Home() {
                 <div className="who"><span>Kemi Adebayo</span><span>990000002</span></div>
               </div>
             </div>
-            <div className="lp-feature lp-feature-tall">
+            <div className="lp-feature lp-feature-tall" data-reveal style={{ "--d": "80ms" } as React.CSSProperties}>
               <h3>Anyone can check a result</h3>
               <p>The rules and a fingerprint of the draw’s secret seed are published before applications close, so nothing can be changed after the fact. Any student can recompute their own ticket and place in the draw in their browser.</p>
               <div className="lp-check" aria-label="Sample ticket check">
@@ -227,10 +230,10 @@ export default function Home() {
 
         <section id="how" className="lp-band">
           <div className="lp-wrap lp-section">
-            <h2 className="lp-h2">How a session works</h2>
-            <p className="lp-intro">Every eligible student is placed in one order by the weighted draw. Places are then given down that order, so the same list decides beds, squatter places and the waiting list.</p>
+            <h2 className="lp-h2" data-reveal>How a session works</h2>
+            <p className="lp-intro" data-reveal>Every eligible student is placed in one order by the weighted draw. Places are then given down that order, so the same list decides beds, squatter places and the waiting list.</p>
             <DrawOrder />
-            <ol className="lp-steps">
+            <ol className="lp-steps" data-reveal>
               <li><b>Rules are frozen.</b> Student Affairs compares policies on the applicants, freezes one, and publishes it with a fingerprint of the secret seed.</li>
               <li><b>Students apply.</b> They rank the halls they would accept and check the records used about them: CGPA, term address, financial need.</li>
               <li><b>Gates are checked.</b> Course registration and, for returning students, the academic threshold.</li>
@@ -242,8 +245,8 @@ export default function Home() {
         </section>
 
         <section id="who" className="lp-wrap lp-section">
-          <h2 className="lp-h2">Who it serves</h2>
-          <div className="lp-who">
+          <h2 className="lp-h2" data-reveal>Who it serves</h2>
+          <div className="lp-who" data-reveal>
             <Link to="/student" className="lp-who-row lp-who-main">
               <b>Students</b>
               <span>Apply on a phone, see exactly how your result was decided, accept or hand back a bed, and report a wrong record.</span>
@@ -274,7 +277,7 @@ export default function Home() {
         </section>
 
         <section className="lp-wrap lp-section">
-          <div className="lp-try">
+          <div className="lp-try" data-reveal>
             <div>
               <h2>Run a whole session in ten minutes</h2>
               <p>Create a student with the records you choose, apply, then sign in to the console, freeze a policy and run the draw. Come back as the student to see the result and the reasons for it.</p>

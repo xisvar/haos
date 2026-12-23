@@ -12,6 +12,7 @@
 @font-face { font-family: "JetBrains Mono"; src: url("./assets/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
 
 :root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: light;
   /* colour by job: white, black and one blue */
   --bg: #ffffff;
@@ -219,6 +220,13 @@ tr:last-child td { border-bottom: 0; }
 .lp { background: var(--bg); }
 .lp-wrap { max-width: 1200px; margin: 0 auto; padding-left: max(var(--s4), 4vw); padding-right: max(var(--s4), 4vw); }
 html { scroll-padding-top: 88px; }
+
+/* Motion: sections rise 12px and fade in once, 400ms. Only under html.motion, which is set
+   when the reader allows motion, so nothing is ever hidden without it. */
+.motion [data-reveal] { opacity: 0; transform: translate3d(0, 12px, 0); transition: opacity 400ms var(--ease-out), transform 400ms var(--ease-out); transition-delay: var(--d, 0ms); }
+.motion [data-reveal].in { opacity: 1; transform: none; }
+.motion .lp-waffle i.on { background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); transition: background-color 200ms var(--ease-out), box-shadow 200ms var(--ease-out); transition-delay: calc(150ms + var(--i, 0) * 9ms); }
+.motion .in .lp-waffle i.on { background: var(--accent); box-shadow: none; }
 .lp-header { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
 .lp-header-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); min-height: 72px; }
 .lp-header .brand { padding: 0; }
@@ -367,3 +375,4 @@ input[type="checkbox"] { accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } button:active { transform: none; } }
 .lp-who-main { display: flex; flex-direction: column; gap: var(--s3); }
 .lp-who-main .lp-go { margin-top: auto; padding-top: var(--s4); }
+section[tabindex="-1"]:focus { outline: none; }

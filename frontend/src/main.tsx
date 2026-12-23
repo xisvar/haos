@@ -16,6 +16,7 @@ import Transparency from "./pages/Transparency";
 import NotFound from "./pages/NotFound";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import { ScrollToTop } from "./components/motion";
 
 // The static demo cannot use real URL paths, so it routes in memory.
 const Router = DEMO ? MemoryRouter : BrowserRouter;
@@ -23,6 +24,7 @@ const Router = DEMO ? MemoryRouter : BrowserRouter;
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <Router>
+      <ScrollToTop />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/admin" element={<AdminShell />}>
