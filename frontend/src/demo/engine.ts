@@ -2,18 +2,18 @@
 // Same stages, same grid, same weighted draw construction as the Python engine.
 import { sha256 } from "./sha256";
 
-export type Band = "near" | "middle" | "far" | "outside";
+export type Band = "under30" | "30to60" | "60to90" | "90to120" | "over120" | "outside";
 export type Level = "lower" | "some" | "high";
-export const BANDS: Band[] = ["near", "middle", "far", "outside"];
+export const BANDS: Band[] = ["under30", "30to60", "60to90", "90to120", "over120", "outside"];
 export const LEVELS: Level[] = ["lower", "some", "high"];
 
 export type Applicant = {
-  id: string; gender: "F" | "M"; campus: "main" | "cmul"; faculty: string; department: string; level: number;
+  id: string; gender: "F" | "M"; campus: "main"; faculty: string; department: string; level: number;
   new_entrant: boolean; final_year: boolean; location_band: Band; finance_level: Level; cgpa: number | null;
   welfare: boolean; rep: boolean; registered: boolean; within_duration: boolean; sanction_sessions_ago: number | null;
   excluded_hostel: boolean; hall_prefs: string[]; accept_any_hall: boolean;
 };
-export type Hall = { id: string; name: string; gender: "F" | "M"; campus: "main" | "cmul"; capacity: number; price: number };
+export type Hall = { id: string; name: string; gender: "F" | "M"; campus: "main"; capacity: number; price: number };
 export type Policy = {
   name: string; version: string; description: string;
   gates: { require_registration: boolean; require_within_duration: boolean; exclude_private_hostel_residents: boolean; min_cgpa: number | null; freshers_exempt: boolean; sanction_lookback_sessions: number };
@@ -43,15 +43,17 @@ export type Result = {
 export const ENGINE_VERSION = "3.0.0";
 
 export function groupOf(a: Applicant) {
-  if (a.campus === "cmul") return "cmul";
   if (a.new_entrant) return "new";
   if (a.final_year) return "final";
   return "continuing";
 }
 
-export const LOCATION_LABELS: Record<string, string> = { near: "Lagos, near Akoka", middle: "Lagos, middle distance", far: "Lagos, far from Akoka", outside: "Outside Lagos" };
+export const LOCATION_LABELS: Record<string, string> = {
+  under30: "Under 30 minutes from Akoka", "30to60": "30 to 60 minutes from Akoka", "60to90": "60 to 90 minutes from Akoka",
+  "90to120": "90 to 120 minutes from Akoka", over120: "Over 120 minutes from Akoka", outside: "Outside Lagos and the Ogun border towns",
+};
 export const FINANCE_LABELS: Record<string, string> = { lower: "Lower financial need", some: "Some financial need", high: "High financial need" };
-export const GROUP_LABELS: Record<string, string> = { new: "New entrants", continuing: "Continuing", final: "Final year", cmul: "College of Medicine" };
+export const GROUP_LABELS: Record<string, string> = { new: "New entrants", continuing: "Continuing", final: "Final year" };
 export const ROUTE_LABELS: Record<string, string> = {
   reps_pool: "Student representatives pool", cohort_share: "Reserved share for your year group", draw: "General draw",
   squatter: "Registered squatter place", waitlist: "Waiting list",
@@ -59,8 +61,8 @@ export const ROUTE_LABELS: Record<string, string> = {
 
 // ---------- policy
 const defaultGrid = (): Policy["grid"]["entries"] => ({
-  near: { lower: 1, some: 1, high: 2 }, middle: { lower: 1, some: 2, high: 3 },
-  far: { lower: 2, some: 3, high: 4 }, outside: { lower: 3, some: 4, high: 5 },
+  under30: { lower: 1, some: 1, high: 2 }, "30to60": { lower: 1, some: 2, high: 3 }, "60to90": { lower: 2, some: 2, high: 3 },
+  "90to120": { lower: 2, some: 3, high: 4 }, over120: { lower: 3, some: 3, high: 4 }, outside: { lower: 3, some: 4, high: 5 },
 });
 const flatGrid = (n: number) => Object.fromEntries(BANDS.map((b) => [b, { lower: n, some: n, high: n }])) as Policy["grid"]["entries"];
 const gatesDefault = (): Policy["gates"] => ({ require_registration: true, require_within_duration: true, exclude_private_hostel_residents: true, min_cgpa: 3.0, freshers_exempt: true, sanction_lookback_sessions: 0 });
@@ -112,7 +114,8 @@ export function presetPolicies(): Policy[] {
     makePolicy({ name: "HAOS v3", description: "CGPA 3.0 threshold, need grid from 1 to 5 entries, a 1% reps pool and squatter places at half of bed capacity." }),
     makePolicy({ name: "HAOS v3, threshold 2.5", description: "As HAOS v3 with the academic threshold lowered to 2.5.", gates: { min_cgpa: 2.5 } }),
     makePolicy({ name: "HAOS v3, steeper grid", description: "As HAOS v3 with a wider spread of entries, from 1 to 8, so high need students gain more.",
-      grid: { entries: { near: { lower: 1, some: 1, high: 3 }, middle: { lower: 1, some: 2, high: 4 }, far: { lower: 2, some: 4, high: 6 }, outside: { lower: 3, some: 5, high: 8 } } } }),
+      grid: { entries: { under30: { lower: 1, some: 1, high: 3 }, "30to60": { lower: 1, some: 2, high: 4 }, "60to90": { lower: 2, some: 3, high: 5 },
+        "90to120": { lower: 2, some: 4, high: 6 }, over120: { lower: 3, some: 4, high: 7 }, outside: { lower: 3, some: 5, high: 8 } } } }),
     makePolicy({ name: "HAOS v3, year group shares", description: "As HAOS v3 with 25% of beds drawn among new entrants and 20% among final year students first.",
       cohorts: { shares: { new: 0.25, final: 0.2 } } }),
   ];

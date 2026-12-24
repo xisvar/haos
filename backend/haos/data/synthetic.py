@@ -1,16 +1,22 @@
-"""Synthetic applicants and halls shaped like a UNILAG session.
+"""A synthetic session on the real Akoka halls.
 
-Everything here is invented for simulation. Hall names are fictional,
-capacities and prices are illustrative, and the Lagos commute bands are a
-rough placeholder that a real deployment would replace with measured data.
+The halls, their genders and fees, and the totals of beds and students come
+from UNILAG statements and news reports, kept in akoka.json with their
+sources. Most hall capacities are estimated, and the applicants are invented.
+Travel times are placeholders until scripts/travel_times measures them.
 """
 from __future__ import annotations
 
+import json
 import random
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..engine.models import Applicant, Hall
 
+DATA = json.loads((Path(__file__).with_name("akoka.json")).read_text())
+
+# Akoka faculties only. The College of Medicine at Idi Araba is out of scope in this version.
 FACULTIES = {
     "Arts": (["English", "History and Strategic Studies", "Linguistics", "Philosophy", "Creative Arts", "Foreign Languages"], 4),
     "Education": (["Adult Education", "Arts and Social Sciences Education", "Science and Technology Education", "Educational Foundations", "Human Kinetics"], 4),
@@ -20,48 +26,50 @@ FACULTIES = {
     "Management Sciences": (["Accounting", "Finance", "Business Administration", "Actuarial Science", "Industrial Relations"], 4),
     "Science": (["Computer Science", "Mathematics", "Physics", "Chemistry", "Microbiology", "Biochemistry", "Geology", "Zoology"], 4),
     "Social Sciences": (["Economics", "Mass Communication", "Political Science", "Psychology", "Sociology", "Geography"], 4),
-    # College of Medicine at Idi Araba
-    "Basic Medical Sciences": (["Physiology", "Anatomy", "Nursing", "Medical Laboratory Science"], 5),
-    "Clinical Sciences": (["Medicine and Surgery"], 6),
-    "Dental Sciences": (["Dentistry"], 6),
-    "Pharmacy": (["Pharmacy"], 5),
 }
-CMUL_FACULTIES = {"Basic Medical Sciences", "Clinical Sciences", "Dental Sciences", "Pharmacy"}
-FACULTY_SIZE = {
-    "Arts": 9, "Education": 9, "Engineering": 13, "Environmental Sciences": 7, "Law": 6,
-    "Management Sciences": 13, "Science": 15, "Social Sciences": 14,
-    "Basic Medical Sciences": 4, "Clinical Sciences": 3, "Dental Sciences": 1, "Pharmacy": 2,
-}
-# Illustrative commute bands relative to Akoka. A real deployment replaces these with
-# measured peak travel times for each LGA.
-LAGOS_LGAS = {
-    "Lagos Mainland": "near", "Shomolu": "near", "Surulere": "near", "Mushin": "middle", "Kosofe": "middle",
-    "Ikeja": "middle", "Oshodi Isolo": "middle", "Lagos Island": "middle", "Eti Osa": "middle", "Apapa": "middle",
-    "Ajeromi Ifelodun": "middle", "Amuwo Odofin": "middle", "Agege": "middle", "Ifako Ijaiye": "far",
-    "Alimosho": "far", "Ikorodu": "far", "Ojo": "far", "Badagry": "far", "Epe": "far", "Ibeju Lekki": "far",
-}
-LAGOS_WEIGHT = {k: (5 if v == "near" else 4 if v == "middle" else 3) for k, v in LAGOS_LGAS.items()}
-# Share of students at each financial level, by location band. Illustrative.
-FINANCE_MIX = {"near": (0.30, 0.50, 0.20), "middle": (0.25, 0.50, 0.25), "far": (0.20, 0.50, 0.30), "outside": (0.25, 0.48, 0.27)}
-OTHER_STATES = ["Ogun", "Oyo", "Osun", "Ondo", "Ekiti", "Kwara", "Edo", "Delta", "Anambra", "Imo", "Enugu",
-                "Abia", "Rivers", "Akwa Ibom", "Kogi", "Benue", "FCT", "Kaduna", "Kano", "Plateau", "Niger", "Bayelsa"]
+FACULTY_SIZE = {"Arts": 9, "Education": 9, "Engineering": 13, "Environmental Sciences": 7, "Law": 6,
+                "Management Sciences": 13, "Science": 15, "Social Sciences": 14}
 
-HALLS = [
-    # id, name, gender, campus, capacity, price (naira, illustrative)
-    ("H01", "Lagoon Hall", "M", "main", 900, 60000),
-    ("H02", "Akoka Hall", "M", "main", 820, 60000),
-    ("H03", "Unity Hall", "M", "main", 700, 60000),
-    ("H04", "Senate View Hall", "M", "main", 580, 60000),
-    ("H05", "Ireti Court", "M", "main", 600, 185000),
-    ("H06", "Jacaranda Hall", "F", "main", 900, 60000),
-    ("H07", "Palm Hall", "F", "main", 800, 60000),
-    ("H08", "Harmony Hall", "F", "main", 760, 60000),
-    ("H09", "Abule Oja Court", "F", "main", 700, 185000),
-    ("H10", "Honours Court", "F", "main", 640, 60000),
-    ("H11", "Idi Araba Hall (Men)", "M", "cmul", 280, 60000),
-    ("H12", "Idi Araba Hall (Women)", "F", "cmul", 320, 60000),
-]
-HALL_POPULARITY = {"H01": 5, "H02": 4, "H03": 3, "H04": 3, "H05": 2, "H06": 5, "H07": 4, "H08": 3, "H09": 2, "H10": 3, "H11": 1, "H12": 1}
+BAND_EDGES = DATA["travel_meta"]["bands_minutes"]          # 30, 60, 90, 120
+TRAVEL = {t["area"]: t for t in DATA["travel_times"]}      # Lagos and the Ogun border towns
+OTHER_STATES = DATA["other_states"]
+TRAVEL_KIND = DATA["travel_meta"]["kind"]
+
+
+def band_for_minutes(minutes: float) -> str:
+    a, b, c, d = BAND_EDGES
+    if minutes < a:
+        return "under30"
+    if minutes < b:
+        return "30to60"
+    if minutes < c:
+        return "60to90"
+    if minutes < d:
+        return "90to120"
+    return "over120"
+
+
+def band_for_home(home: str) -> str:
+    """The location band for a term address: a measured area, or a state outside the daily commute."""
+    if home in TRAVEL:
+        return band_for_minutes(TRAVEL[home]["minutes"])
+    if home in OTHER_STATES:
+        return "outside"
+    raise KeyError(home)
+
+
+def minutes_for_home(home: str):
+    return TRAVEL[home]["minutes"] if home in TRAVEL else None
+
+
+# Share of students at each financial level, by location band. Illustrative.
+FINANCE_MIX = {"under30": (0.32, 0.50, 0.18), "30to60": (0.28, 0.50, 0.22), "60to90": (0.24, 0.50, 0.26),
+               "90to120": (0.21, 0.50, 0.29), "over120": (0.19, 0.50, 0.31), "outside": (0.25, 0.48, 0.27)}
+# Share of undergraduates who are women (18,573 of 35,177 in 2024/25).
+FEMALE_SHARE = 0.528
+# Relative demand for each hall when students rank them. Invented.
+HALL_POPULARITY = {"JAJ": 5, "MAR": 4, "ENJ": 3, "BIO": 3, "SOD": 2, "MOR": 5, "MOX": 1, "MAK": 4, "TIN": 3,
+                   "KOF": 3, "FAG": 3, "AMI": 4, "HON": 3}
 
 FIRST_NAMES_F = ["Adaeze", "Temitope", "Fatima", "Chiamaka", "Oluwaseun", "Zainab", "Ifeoma", "Bisola", "Amina", "Ngozi", "Funmilayo", "Halima", "Kemi", "Uche", "Esther", "Blessing", "Aisha", "Tolulope"]
 FIRST_NAMES_M = ["Chinedu", "Oluwadamilare", "Ibrahim", "Emeka", "Babatunde", "Musa", "Tunde", "Ikenna", "Yusuf", "Segun", "Obinna", "Abdullahi", "Kelechi", "Femi", "Daniel", "Samuel", "Usman", "Gbenga"]
@@ -77,25 +85,32 @@ class Person:
     home: str
 
 
+def hall_records() -> list[dict]:
+    """Every Akoka ballot hall, open or closed, with where its capacity figure came from."""
+    return [{"id": h["id"], "name": h["name"], "gender": h["gender"], "campus": "main", "capacity": h["capacity"],
+             "price": h["price"], "open": h["open"], "capacity_source": h["capacity_source"], "note": h["note"]}
+            for h in DATA["halls"]]
+
+
 def halls() -> list[Hall]:
-    return [Hall(id=i, name=n, gender=g, campus=c, capacity=cap, price=p) for i, n, g, c, cap, p in HALLS]
+    """Halls the draw can fill this session. Closed halls are left out."""
+    return [Hall(id=h["id"], name=h["name"], gender=h["gender"], campus="main", capacity=h["capacity"], price=h["price"])
+            for h in DATA["halls"] if h["open"]]
 
 
 def generate(n: int = 35000, seed: int = 2026) -> list[Person]:
     rng = random.Random(seed)
     fac_names = list(FACULTIES)
     fac_weights = [FACULTY_SIZE[f] for f in fac_names]
-    lagos = list(LAGOS_LGAS)
-    lagos_w = [LAGOS_WEIGHT[l] for l in lagos]
-    main_halls = {g: [h for h in HALLS if h[2] == g and h[3] == "main"] for g in "FM"}
-    cmul_halls = {g: [h for h in HALLS if h[2] == g and h[3] == "cmul"] for g in "FM"}
+    areas = list(TRAVEL)
+    area_w = [TRAVEL[a]["students_weight"] for a in areas]
+    open_halls = {g: [h for h in halls() if h.gender == g] for g in "FM"}
     people: list[Person] = []
     for i in range(n):
         fac = rng.choices(fac_names, fac_weights)[0]
         depts, duration = FACULTIES[fac]
         dept = rng.choice(depts)
-        gender = "F" if rng.random() < 0.52 else "M"
-        campus = "cmul" if fac in CMUL_FACULTIES else "main"
+        gender = "F" if rng.random() < FEMALE_SHARE else "M"
         r = rng.random()
         direct_entry = False
         if r < 0.27:
@@ -108,8 +123,8 @@ def generate(n: int = 35000, seed: int = 2026) -> list[Person]:
         final = (not new) and level == duration * 100
         # Term address, recorded at registration and locked
         if rng.random() < 0.46:
-            home = rng.choices(lagos, lagos_w)[0]
-            band = LAGOS_LGAS[home]
+            home = rng.choices(areas, area_w)[0]
+            band = band_for_home(home)
         else:
             home = rng.choice(OTHER_STATES)
             band = "outside"
@@ -121,19 +136,20 @@ def generate(n: int = 35000, seed: int = 2026) -> list[Person]:
         sanction = None
         if rng.random() < 0.012:
             sanction = rng.choice([0, 1, 2, 3])
-        # Hall preferences: three to five halls of the right gender and campus
-        options = cmul_halls[gender] if campus == "cmul" else main_halls[gender]
+        # Hall preferences: three to five open halls of the right gender. Fewer students rank the
+        # dearer halls, and students with high need rarely rank them at all.
+        options = [h for h in open_halls[gender] if h.price <= 80000 or (fin != "high" and rng.random() < 0.5)]
         k = min(len(options), rng.randint(3, 5))
         prefs: list[str] = []
         pool_opts = list(options)
         while len(prefs) < k and pool_opts:
-            pick = rng.choices(pool_opts, [HALL_POPULARITY[h[0]] for h in pool_opts])[0]
-            prefs.append(pick[0])
+            pick = rng.choices(pool_opts, [HALL_POPULARITY[h.id] for h in pool_opts])[0]
+            prefs.append(pick.id)
             pool_opts.remove(pick)
         app = Applicant(
             id=f"A{i + 1:06d}",
             gender=gender,
-            campus=campus,
+            campus="main",
             faculty=fac,
             department=dept,
             level=level,

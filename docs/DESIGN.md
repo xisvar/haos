@@ -4,7 +4,9 @@ Design document, version 3.0 (December 2026)
 
 ## 1. The problem, restated
 
-The University of Lagos has roughly 57,000 students, about 8,000 usable bed spaces, and more than 30,000 applicants each session. Any allocation method leaves over 20,000 applicants without a bed. No formula changes that number.
+The University of Lagos has about 35,000 registered undergraduates (52,106 students in all, 2024/25) and 10,599 bed spaces. Only 8,211 of those are public undergraduate beds that go through the ballot: 5,123 for women and 3,088 for men (Vice Chancellor, January 2026). The rest are private or postgraduate. UNILAG does not publish how many students apply. Any allocation method leaves most applicants without a bed, and men face worse odds than women before any rule is applied. No formula changes those numbers.
+
+This version covers the Akoka campus only. The College of Medicine at Idi Araba will be considered later.
 
 Two things can still be improved:
 
@@ -64,16 +66,18 @@ The student ranks the halls they would accept, accepts the residency terms, and 
 
 ### 4.4 Entries from the need grid
 
-| Where the student lives during term | Lower need | Some need | High need |
+| Peak travel time from the term address to the Akoka gate | Lower need | Some need | High need |
 |---|---|---|---|
-| Lagos, near Akoka | 1 | 1 | 2 |
-| Lagos, middle distance | 1 | 2 | 3 |
-| Lagos, far from Akoka | 2 | 3 | 4 |
-| Outside Lagos | 3 | 4 | 5 |
+| Under 30 minutes | 1 | 1 | 2 |
+| 30 to 60 minutes | 1 | 2 | 3 |
+| 60 to 90 minutes | 2 | 2 | 3 |
+| 90 to 120 minutes | 2 | 3 | 4 |
+| Over 120 minutes | 3 | 3 | 4 |
+| Outside Lagos and the Ogun border towns | 3 | 4 | 5 |
 
 A confirmed welfare case counts as high need and adds one entry. The committee can change any cell; the simulator shows the effect before a policy is frozen.
 
-Location bands come from peak travel time for each LGA, measured once and published. Financial level comes from signals the university can check: school type, parents' occupations, dependants, student loan or scholarship status, and how fees were paid in past sessions.
+Travel times are measured once a session for every Lagos ward and the Ogun border towns: OSRM driving times on OpenStreetMap, scaled to the weekday morning peak with a factor for each LGA fitted to a small sample of traffic aware times. The table, its method and the map date are published before applications close (scripts/travel_times). A student from any other state sits in the top band, since nobody commutes daily from another state. Straight line distance would be wrong in Lagos, where the lagoon sends Ikorodu, Lekki, Ajah and Island students through a few bridges. Financial level comes from signals the university can check: school type, parents' occupations, dependants, student loan or scholarship status, and how fees were paid in past sessions.
 
 ### 4.5 The weighted draw
 
@@ -90,7 +94,7 @@ Students are ordered by draw key, largest first. This gives the same order as pu
 
 The seed was committed before applications closed and the snapshot hash exists only after they close, so nobody could pick a seed that favours a known student. Any student can recompute their own ticket and key in the browser.
 
-There is one draw for each gender and campus, since beds in a hall serve only that group.
+There is one draw for each gender, since beds in a hall serve only that group.
 
 ### 4.6 Filling places down the order
 
@@ -179,7 +183,7 @@ The Nigeria Data Protection Act 2023 applies throughout, to financial and welfar
 - **API** (`backend/haos/api`): FastAPI and SQLAlchemy. SQLite for local runs, Postgres in production.
 - **Web** (`frontend`): React and TypeScript with Vite. A TypeScript port of the engine (`frontend/src/demo`) runs the whole product in one static page for demonstrations.
 
-35,000 applicants and 8,000 beds allocate in under a second. The real load is results day, when results are served from precomputed outcomes.
+35,000 applicants and 7,700 beds allocate in under a second. The real load is results day, when results are served from precomputed outcomes.
 
 ## 10. Rollout
 
@@ -205,7 +209,7 @@ The Nigeria Data Protection Act 2023 applies throughout, to financial and welfar
 | Management does not adopt | Start with the occupancy pilot, which works with the current ballot |
 | People who profit from resale resist | System sampled audits, append only log, published counts |
 | Students overstate need | Record based signals; random checks of claims; the simulator shows how much false claims would gain |
-| Location data is wrong | Locked term address; LGA travel times measured once and published; appeals |
+| Location data is wrong | Locked term address checked against the admission record; ward travel times measured once and published; appeals |
 | Students distrust a draw | Full explanations, published manifest, recomputable tickets and draw keys |
 | Data protection breach | Pseudonymous engine, restricted fields, impact assessment, retention limits |
 

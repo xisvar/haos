@@ -3,7 +3,7 @@ import { api, day, int, naira } from "../../api";
 import { ErrorNote, Loading, OfferBadge, PageHead, useLoad } from "../../components/ui";
 
 const STATUSES = ["", "offered", "accepted", "checked_in", "lapsed", "declined", "released", "revoked"];
-const SEGMENTS: [string, string][] = [["F/main", "Women, Akoka"], ["M/main", "Men, Akoka"], ["F/cmul", "Women, Idi Araba"], ["M/cmul", "Men, Idi Araba"]];
+const SEGMENTS: [string, string][] = [["F/main", "Women"], ["M/main", "Men"]];
 
 export default function Occupancy() {
   const [status, setStatus] = useState("");

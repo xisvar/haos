@@ -2,17 +2,17 @@
 
 HAOS allocates scarce university hostel beds by need, in a way every applicant can check, then makes sure the student allocated a bed is the one living in it.
 
-It was designed around the University of Lagos: about 8,000 beds, more than 30,000 applicants a session, a random ballot today, and an active resale market for bed spaces. The design document explains the reasoning: [docs/DESIGN.md](docs/DESIGN.md).
+It was designed around the University of Lagos: 8,211 public undergraduate beds (5,123 for women, 3,088 for men) for about 35,000 undergraduates, a random ballot today, and bed spaces that cost ₦80,000 a session resold for ₦240,000 to ₦300,000. The design document explains the reasoning: [docs/DESIGN.md](docs/DESIGN.md).
 
-This repository is a working MVP running on synthetic data shaped like a UNILAG session. Hall names, capacities, prices and the Lagos travel bands are illustrative.
+This repository is a working MVP for the Akoka campus. The halls, their genders and fees, and the bed totals are UNILAG's, kept with their sources in [backend/haos/data/akoka.json](backend/haos/data/akoka.json). UNILAG does not publish beds for each hall, so most hall capacities are estimates that add up to the published totals, and every student is invented. Honours Hall is closed for renovation in 2025/26. Travel times are placeholders until [scripts/travel_times](scripts/travel_times) measures them on OpenStreetMap. Idi Araba is out of scope in this version.
 
 ## What it does
 
 **Allocation (v3 rules)**
 - Policies are configuration: the academic threshold, the need grid, the reps share, optional year group shares and the squatter share. The committee changes them without touching code.
 - Eligibility gates with reason codes: course registration, programme duration, excluded private hostels, and a CGPA threshold for returning students (3.0 by default; new entrants count as meeting it).
-- Entries from a need grid: where the student lives during term (near Akoka, middle distance, far, outside Lagos) against financial need (lower, some, high), from 1 to 5 entries. A confirmed welfare case counts as high need and adds an entry.
-- One weighted draw per gender and campus. A student's draw key is ln(u) divided by their entries, where u comes from their ticket, so more entries mean better odds and never a guarantee.
+- Entries from a need grid: peak travel time from the term address to the Akoka gate (under 30 minutes up to over 120, then outside Lagos) against financial need (lower, some, high), from 1 to 5 entries. A confirmed welfare case counts as high need and adds an entry.
+- One weighted draw per gender. A student's draw key is ln(u) divided by their entries, where u comes from their ticket, so more entries mean better odds and never a guarantee.
 - Down the draw order: a small reps pool first, then any year group shares, then the general beds, then registered squatter places at up to half of bed capacity.
 - A verifiable draw: the seed is committed before applications close and mixed with the hash of the final applicant list. Any student can recompute their own ticket and draw key in the browser.
 - Hall matching by serial dictatorship in draw order. No student gains by ranking halls dishonestly.
@@ -60,7 +60,7 @@ Requirements: Python 3.11 or newer, Node 18 or newer.
 cd backend
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python -m haos.seed                                     # 35,000 synthetic applicants, 8,000 beds
+python -m haos.seed                                     # 35,000 synthetic applicants, 7,700 open beds
 uvicorn haos.api.main:app --port 8000
 
 # frontend, in a second terminal
@@ -81,7 +81,7 @@ On Windows you can run `scripts\run.ps1`; on macOS or Linux, `scripts/run.sh`. E
 
 1. Open `/admin`, sign in, and go to **Policy simulator**. Compare *Current ballot*, *HAOS v3* and *HAOS v3, steeper grid*. Switch the breakdown between where students live, financial need and grid cell.
 2. Start a draft from HAOS v3, change a cell of the grid or the threshold, and include it in the comparison.
-3. On **Allocation run**, freeze *HAOS v3*. Note the seed commitment. Run the allocation and read the table by gender and campus.
+3. On **Allocation run**, freeze *HAOS v3*. Note the seed commitment. Run the allocation and read the table by gender.
 4. On **Overview**, press *Simulate a week of student activity*, then *Move the clock 8 days*. Watch lapsed offers go to squatters.
 5. Open `/student` and sign in as one of the demo students. Read *How your result was decided* and recompute your ticket and draw key.
 6. Sign in as the student marked *Accepted, not yet arrived*, copy the bed tag code, then open `/hall`, choose that student's hall and check them in.

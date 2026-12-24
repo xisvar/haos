@@ -10,9 +10,10 @@ from dataclasses import dataclass, field, asdict
 from typing import Optional
 
 GENDERS = ("F", "M")
-CAMPUSES = ("main", "cmul")
-# Where the student lives during term, from the locked registration address.
-LOCATION_BANDS = ("near", "middle", "far", "outside")
+CAMPUSES = ("main",)   # Akoka. Idi Araba is out of scope in this version.
+# Peak travel time from the student's locked term address to the Akoka gate, in bands of
+# minutes. "outside" is a home beyond Lagos and the Ogun border towns, too far for a daily commute.
+LOCATION_BANDS = ("under30", "30to60", "60to90", "90to120", "over120", "outside")
 # Financial need level from the financial signals collected at application.
 FINANCE_LEVELS = ("lower", "some", "high")
 # Level groups. CMUL forms its own group.
@@ -26,7 +27,7 @@ GROUP_CMUL = "cmul"
 class Applicant:
     id: str                         # pseudonym, stable for the session
     gender: str                     # "F" or "M"
-    campus: str                     # "main" or "cmul"
+    campus: str                     # "main" (Akoka)
     faculty: str
     department: str
     level: int                      # 100 to 600

@@ -4,6 +4,7 @@ from collections import Counter
 import pytest
 
 from haos.data import synthetic
+from haos.engine.models import LOCATION_BANDS
 from haos.engine import Applicant, Hall, Policy, allocate, preset_policies
 from haos.engine import lottery
 from haos.engine.allocate import apportion
@@ -12,7 +13,7 @@ from haos.engine.policy import Cohorts, Gates, NeedGrid, Reps, Squatters
 
 def mk(i, **kw):
     base = dict(id=f"S{i:03d}", gender="F", campus="main", faculty="Arts", department="English", level=300,
-                new_entrant=False, final_year=False, location_band="middle", finance_level="some", cgpa=3.5,
+                new_entrant=False, final_year=False, location_band="30to60", finance_level="some", cgpa=3.5,
                 hall_prefs=["A", "B"])
     base.update(kw)
     return Applicant(**base)
@@ -59,26 +60,26 @@ def test_freshers_exempt_from_threshold_and_threshold_can_be_off():
 
 def test_entries_follow_grid_and_welfare():
     p = Policy(name="t")
-    apps = [mk(1, location_band="near", finance_level="lower"), mk(2, location_band="outside", finance_level="high"),
-            mk(3, location_band="near", finance_level="lower", welfare=True)]
+    apps = [mk(1, location_band="under30", finance_level="lower"), mk(2, location_band="outside", finance_level="high"),
+            mk(3, location_band="under30", finance_level="lower", welfare=True)]
     res = allocate(apps, [Hall("A", "A", "F", "main", 1)], p, "seed")
     assert res.explanations["S001"].entries == 1
     assert res.explanations["S002"].entries == 5
-    # Welfare moves to high need and gains one extra entry: near, high (2) plus 1.
+    # Welfare moves to high need and gains one extra entry: under 30 minutes, high (2) plus 1.
     assert res.explanations["S003"].entries == 3
 
 
 def test_grid_must_be_complete():
     with pytest.raises(ValueError):
-        NeedGrid(entries={"near": {"lower": 1, "some": 1, "high": 2}})
+        NeedGrid(entries={"under30": {"lower": 1, "some": 1, "high": 2}})
     with pytest.raises(ValueError):
-        NeedGrid(entries={b: {"lower": 0, "some": 1, "high": 1} for b in ("near", "middle", "far", "outside")})
+        NeedGrid(entries={b: {"lower": 0, "some": 1, "high": 1} for b in LOCATION_BANDS})
 
 
 def test_more_entries_win_more_often():
     """Over many seeds, 4 entries should win roughly as the weighted draw predicts against 1 entry."""
-    hi = [mk(i, location_band="far", finance_level="high") for i in range(50)]          # 4 entries
-    lo = [mk(100 + i, location_band="near", finance_level="lower") for i in range(50)]  # 1 entry
+    hi = [mk(i, location_band="90to120", finance_level="high") for i in range(50)]          # 4 entries
+    lo = [mk(100 + i, location_band="under30", finance_level="lower") for i in range(50)]  # 1 entry
     halls = [Hall("A", "A", "F", "main", 20)]
     wins = Counter()
     for s in range(300):
@@ -138,7 +139,7 @@ def test_reps_pool_caps_and_losers_stay_in_draw():
 
 
 def test_cohort_share_reserves_beds_for_new_entrants():
-    new = [mk(i, new_entrant=True, level=100, cgpa=None, location_band="near", finance_level="lower") for i in range(30)]
+    new = [mk(i, new_entrant=True, level=100, cgpa=None, location_band="under30", finance_level="lower") for i in range(30)]
     cont = [mk(100 + i, location_band="outside", finance_level="high") for i in range(100)]
     halls = [Hall("A", "A", "F", "main", 20)]
     res = allocate(new + cont, halls, no_extras(cohorts=Cohorts(shares={"new": 0.5})), "seed")
@@ -214,3 +215,12 @@ def test_policy_rejects_oversized_shares():
         Policy(name="x", cohorts=Cohorts(shares={"new": 0.5, "final": 0.4}))
     with pytest.raises(ValueError):
         Cohorts(shares={"continuing": 0.2})
+
+
+def test_real_akoka_halls():
+    recs = synthetic.hall_records()
+    assert sum(h["capacity"] for h in recs if h["gender"] == "F") == 5123   # VC's public undergraduate totals
+    assert sum(h["capacity"] for h in recs if h["gender"] == "M") == 3088
+    assert "HON" not in {h.id for h in synthetic.halls()}                    # closed halls never reach the draw
+    assert synthetic.band_for_home("Lagos Mainland") == "under30"
+    assert synthetic.band_for_home("Kano") == "outside"

@@ -24,11 +24,13 @@ class Gates(BaseModel):
 
 
 def _default_grid() -> dict[str, dict[str, int]]:
-    # Rows: where the student lives during term. Columns: financial need.
+    # Rows: peak travel time from the term address to Akoka. Columns: financial need.
     return {
-        "near": {"lower": 1, "some": 1, "high": 2},
-        "middle": {"lower": 1, "some": 2, "high": 3},
-        "far": {"lower": 2, "some": 3, "high": 4},
+        "under30": {"lower": 1, "some": 1, "high": 2},
+        "30to60": {"lower": 1, "some": 2, "high": 3},
+        "60to90": {"lower": 2, "some": 2, "high": 3},
+        "90to120": {"lower": 2, "some": 3, "high": 4},
+        "over120": {"lower": 3, "some": 3, "high": 4},
         "outside": {"lower": 3, "some": 4, "high": 5},
     }
 
@@ -143,9 +145,11 @@ def preset_policies() -> list[Policy]:
             name="HAOS v3, steeper grid",
             description="As HAOS v3 with a wider spread of entries, from 1 to 8, so high need students gain more.",
             grid=NeedGrid(entries={
-                "near": {"lower": 1, "some": 1, "high": 3},
-                "middle": {"lower": 1, "some": 2, "high": 4},
-                "far": {"lower": 2, "some": 4, "high": 6},
+                "under30": {"lower": 1, "some": 1, "high": 3},
+                "30to60": {"lower": 1, "some": 2, "high": 4},
+                "60to90": {"lower": 2, "some": 3, "high": 5},
+                "90to120": {"lower": 2, "some": 4, "high": 6},
+                "over120": {"lower": 3, "some": 4, "high": 7},
                 "outside": {"lower": 3, "some": 5, "high": 8},
             }),
         ),

@@ -376,3 +376,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .lp-who-main { display: flex; flex-direction: column; gap: var(--s3); }
 .lp-who-main .lp-go { margin-top: auto; padding-top: var(--s4); }
 section[tabindex="-1"]:focus { outline: none; }
+.lp-waffles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); align-items: start; }
+.lp-waffles > p { grid-column: 1 / -1; margin: 0; }
+.lp-waffle-fig { margin: 0; }
+.lp-waffle-fig .lp-waffle { gap: 4px; }
+.lp-waffle-fig figcaption { margin-top: var(--s2); }
+.lp-grid-row .lp-cell { min-height: 44px; }

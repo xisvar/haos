@@ -29,6 +29,9 @@ class HallRow(Base):
     campus: Mapped[str] = mapped_column(String(8))
     capacity: Mapped[int] = mapped_column(Integer)
     price: Mapped[int] = mapped_column(Integer)
+    open: Mapped[bool] = mapped_column(Boolean, default=True)                     # closed halls are left out of the draw
+    capacity_source: Mapped[str] = mapped_column(String(16), default="estimated")  # UNILAG, contractor, reported or estimated
+    note: Mapped[str] = mapped_column(String(160), default="")
 
 
 class BedRow(Base):

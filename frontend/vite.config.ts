@@ -8,5 +8,6 @@ export default defineConfig(({ mode }) => ({
   plugins: mode === "demo" ? [react(), viteSingleFile()] : [react()],
   base: mode === "demo" ? "./" : "/",
   build: mode === "demo" ? { outDir: "dist-demo" } : {},
-  server: { proxy: { "/api": "http://localhost:8000" } },
+  // The Akoka data file lives with the backend, one folder up, so both read the same numbers.
+  server: { proxy: { "/api": "http://localhost:8000" }, fs: { allow: [".."] } },
 }));

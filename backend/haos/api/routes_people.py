@@ -80,10 +80,11 @@ def login(req: Login, db: Session = Depends(get_db)):
 def register_options(db: Session = Depends(get_db)):
     """Choices for the test student form, from the same lists the synthetic session uses."""
     return {
-        "faculties": [{"name": f, "departments": d, "years": y, "campus": "cmul" if f in synthetic.CMUL_FACULTIES else "main"}
-                      for f, (d, y) in synthetic.FACULTIES.items()],
-        "lagos_lgas": [{"name": k, "band": v} for k, v in sorted(synthetic.LAGOS_LGAS.items())],
-        "states": sorted(synthetic.OTHER_STATES),
+        "faculties": [{"name": f, "departments": d, "years": y} for f, (d, y) in synthetic.FACULTIES.items()],
+        "areas": [{"name": t["area"], "state": t["state"], "minutes": t["minutes"], "band": synthetic.band_for_minutes(t["minutes"])}
+                  for t in sorted(synthetic.TRAVEL.values(), key=lambda t: (t["state"] != "Lagos", t["area"]))],
+        "travel_kind": synthetic.TRAVEL_KIND,
+        "states": synthetic.OTHER_STATES,
         "applications_open": svc.current_run(db) is None,
         "default_student_password": authmod.STUDENT_PASSWORD,
     }
@@ -118,18 +119,16 @@ def register(req: Register, db: Session = Depends(get_db)):
     new = req.level == 100
     if not new and req.cgpa is None:
         raise HTTPException(400, "Returning students need a CGPA")
-    if req.home in synthetic.LAGOS_LGAS:
-        band = synthetic.LAGOS_LGAS[req.home]
-    elif req.home in synthetic.OTHER_STATES:
-        band = "outside"
-    else:
-        raise HTTPException(400, "Choose a Lagos LGA or a state from the list")
+    try:
+        band = synthetic.band_for_home(req.home)
+    except KeyError:
+        raise HTTPException(400, "Choose an area or a state from the list")
     if req.finance_level not in ("lower", "some", "high"):
         raise HTTPException(400, "Choose a financial need level")
     n = db.execute(select(func.count()).select_from(ApplicantRow).where(ApplicantRow.test_account.is_(True))).scalar() + 1
     a = ApplicantRow(
         id=f"T{n:06d}", matric=f"99{n:07d}", name=req.name.strip(), home=req.home, gender=req.gender,
-        campus="cmul" if req.faculty in synthetic.CMUL_FACULTIES else "main", faculty=req.faculty, department=req.department,
+        campus="main", faculty=req.faculty, department=req.department,
         level=req.level, new_entrant=new, final_year=req.level == years * 100, location_band=band,
         finance_level=req.finance_level, cgpa=None if new else round(req.cgpa, 2), welfare=req.welfare, rep=req.rep and not new,
         registered=True, within_duration=True, excluded_hostel=False, hall_prefs=[], accept_any_hall=True,
@@ -171,12 +170,12 @@ def demo_identities(db: Session = Depends(get_db)):
             add("Did not pass a gate", db.get(ApplicantRow, o.applicant_id))
     else:
         for label, cond in (("Final year, outside Lagos, high need", (ApplicantRow.final_year.is_(True), ApplicantRow.location_band == "outside", ApplicantRow.finance_level == "high")),
-                            ("New entrant, near Akoka", (ApplicantRow.new_entrant.is_(True), ApplicantRow.location_band == "near")),
+                            ("New entrant, under 30 minutes away", (ApplicantRow.new_entrant.is_(True), ApplicantRow.location_band == "under30")),
+                            ("Over two hours away, high need", (ApplicantRow.location_band == "over120", ApplicantRow.finance_level == "high")),
                             ("Confirmed welfare case", (ApplicantRow.welfare.is_(True),)),
-                            ("Below the CGPA threshold", (ApplicantRow.new_entrant.is_(False), ApplicantRow.cgpa < 3.0)),
-                            ("College of Medicine", (ApplicantRow.campus == "cmul",))):
+                            ("Below the CGPA threshold", (ApplicantRow.new_entrant.is_(False), ApplicantRow.cgpa < 3.0))):
             add(label, db.execute(select(ApplicantRow).where(*cond).order_by(ApplicantRow.id).limit(1)).scalar_one_or_none())
-    halls = [{"id": h.id, "name": h.name} for h in db.execute(select(HallRow).order_by(HallRow.id)).scalars()]
+    halls = [{"id": h.id, "name": h.name} for h in db.execute(select(HallRow).where(HallRow.open.is_(True)).order_by(HallRow.name)).scalars()]
     return {"students": picks, "halls": halls}
 
 
@@ -211,8 +210,9 @@ def me(db: Session = Depends(get_db), ident: Identity = Depends(as_student)):
         ahead = db.execute(select(func.count()).select_from(WaitlistRow).where(
             WaitlistRow.segment == wl.segment, WaitlistRow.status == "waiting", WaitlistRow.position < wl.position)).scalar()
     appeals = db.execute(select(AppealRow).where(AppealRow.applicant_id == a.id).order_by(AppealRow.id.desc())).scalars().all()
-    eligible_halls = [{"id": h.id, "name": h.name, "price": h.price} for h in sorted(hn.values(), key=lambda h: h.id)
-                      if h.gender == a.gender and h.campus == a.campus]
+    eligible_halls = [{"id": h.id, "name": h.name, "price": h.price, "capacity": h.capacity, "capacity_source": h.capacity_source}
+                      for h in sorted(hn.values(), key=lambda h: h.name) if h.gender == a.gender and h.open]
+    closed_halls = [{"name": h.name, "note": h.note} for h in hn.values() if h.gender == a.gender and not h.open]
     return {
         "now": svc.now(db),
         "profile": {
@@ -221,7 +221,8 @@ def me(db: Session = Depends(get_db), ident: Identity = Depends(as_student)):
         },
         "records": [
             {"field": "cgpa", "label": "CGPA", "value": "Not used in your first year" if a.new_entrant else a.cgpa},
-            {"field": "home", "label": "Term address (locked at registration)", "value": a.home, "band": LOCATION_LABELS.get(a.location_band)},
+            {"field": "home", "label": "Term address (locked at registration)", "value": a.home, "band": LOCATION_LABELS.get(a.location_band),
+             "minutes": synthetic.minutes_for_home(a.home), "travel_kind": synthetic.TRAVEL_KIND},
             {"field": "financial", "label": "Financial need level", "value": FINANCE_LABELS.get(a.finance_level, a.finance_level)},
             {"field": "welfare", "label": "Welfare case confirmed by the welfare unit", "value": "Yes" if a.welfare else "No"},
             {"field": "rep", "label": "Verified student representative", "value": "Yes" if a.rep else "No"},
@@ -232,6 +233,7 @@ def me(db: Session = Depends(get_db), ident: Identity = Depends(as_student)):
             "open": run is None,
         },
         "eligible_halls": eligible_halls,
+        "closed_halls": closed_halls,
         "run": {"status": run.status, "seed_commitment": run.seed_commitment,
                 "final_seed": run.manifest["final_seed"] if run.manifest else None} if run else None,
         "outcome": outcome,
@@ -255,7 +257,7 @@ def update_application(req: ApplicationUpdate, db: Session = Depends(get_db), id
     if not req.consent:
         raise HTTPException(400, "Accept the residency terms and data use to apply")
     a = _me(db, ident)
-    valid = {h.id for h in db.execute(select(HallRow).where(HallRow.gender == a.gender, HallRow.campus == a.campus)).scalars()}
+    valid = {h.id for h in db.execute(select(HallRow).where(HallRow.gender == a.gender, HallRow.open.is_(True))).scalars()}
     if any(h not in valid for h in req.hall_prefs) or len(set(req.hall_prefs)) != len(req.hall_prefs):
         raise HTTPException(400, "Rank each hall once, choosing only halls open to you")
     a.hall_prefs = req.hall_prefs
@@ -316,7 +318,7 @@ def hall_me(db: Session = Depends(get_db), ident: Identity = Depends(as_hall)):
     h = db.get(HallRow, ident.subject)
     counts = dict(db.execute(select(OfferRow.status, func.count()).where(OfferRow.hall_id == h.id).group_by(OfferRow.status)).all())
     pending = db.execute(select(func.count()).select_from(AuditTaskRow).where(AuditTaskRow.hall_id == h.id, AuditTaskRow.status == "pending")).scalar()
-    return {"id": h.id, "name": h.name, "capacity": h.capacity, "gender": h.gender, "campus": h.campus,
+    return {"id": h.id, "name": h.name, "capacity": h.capacity, "gender": h.gender, "open": h.open,
             "counts": counts, "pending_audits": pending, "now": svc.now(db)}
 
 
@@ -394,16 +396,28 @@ public = APIRouter(prefix="/api/public", tags=["public"])
 def summary(db: Session = Depends(get_db)):
     run = svc.current_run(db)
     hn = views.hall_names(db)
-    halls = [{"id": h.id, "name": h.name, "gender": h.gender, "campus": h.campus, "capacity": h.capacity, "price": h.price}
-             for h in sorted(hn.values(), key=lambda h: h.id)]
+    halls = [{"id": h.id, "name": h.name, "gender": h.gender, "capacity": h.capacity, "price": h.price, "open": h.open,
+              "capacity_source": h.capacity_source, "note": h.note}
+             for h in sorted(hn.values(), key=lambda h: (h.gender, h.name))]
     applicants = db.execute(select(func.count()).select_from(ApplicantRow).where(ApplicantRow.applied.is_(True))).scalar()
+    by_g = dict(db.execute(select(ApplicantRow.gender, func.count()).where(ApplicantRow.applied.is_(True)).group_by(ApplicantRow.gender)).all())
+    base = {
+        "halls": halls,
+        "applicants": applicants,
+        "by_gender": {g: {"applicants": by_g.get(g, 0), "beds": sum(h["capacity"] for h in halls if h["gender"] == g and h["open"])} for g in "FM"},
+        "not_in_ballot": synthetic.DATA["not_in_ballot"],
+        "totals": synthetic.DATA["totals"],
+        "travel": {"kind": synthetic.TRAVEL_KIND, "note": synthetic.DATA["travel_meta"]["note"],
+                   "destination": synthetic.DATA["destination"],
+                   "areas": [{"area": t["area"], "lga": t["lga"], "state": t["state"], "minutes": t["minutes"],
+                              "band": synthetic.band_for_minutes(t["minutes"])} for t in synthetic.DATA["travel_times"]]},
+    }
     if not run:
-        return {"stage": "applications_open", "halls": halls, "applicants": applicants}
+        return {"stage": "applications_open", **base}
     pol = db.get(PolicyRow, run.policy_id)
     out = {
         "stage": "policy_frozen" if run.status == "committed" else "allocated",
-        "halls": halls,
-        "applicants": applicants,
+        **base,
         "policy": {"name": pol.name, "hash": pol.hash, "body": pol.body},
         "seed_commitment": run.seed_commitment,
         "committed_at": run.committed_at,

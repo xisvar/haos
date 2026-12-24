@@ -3,8 +3,7 @@ import { DEMO, api, int, when } from "../../api";
 import { ErrorNote, Hash, Loading, PageHead, useAction, useLoad } from "../../components/ui";
 
 function segmentLabel(seg: string) {
-  const [g, campus] = seg.split("/");
-  return `${g === "F" ? "Women" : "Men"}, ${campus === "main" ? "Akoka" : "Idi Araba"}`;
+  return seg.startsWith("F") ? "Women" : "Men";
 }
 const GROUPS: Record<string, string> = { new: "new entrants", final: "final year" };
 
@@ -83,7 +82,7 @@ export default function Allocation() {
           </div>
 
           <div className="panel section">
-            <h2>By gender and campus</h2>
+            <h2>By gender</h2>
             <p className="small muted">Each segment has one weighted draw. The reps pool and any year group shares are filled first down that order, then the general beds, then squatter places. Average entries show how much the need grid spreads the field: a student needs more than the average to beat ballot odds.</p>
             <div className="table-wrap">
               <table>

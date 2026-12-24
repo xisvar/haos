@@ -115,7 +115,7 @@ def to_engine_hall(h: HallRow) -> Hall:
 def engine_inputs(db: Session) -> tuple[list[Applicant], list[Hall]]:
     rows = db.execute(select(ApplicantRow).where(ApplicantRow.applied.is_(True)).order_by(ApplicantRow.id)).scalars()
     apps = [to_engine_applicant(r) for r in rows]
-    halls = [to_engine_hall(h) for h in db.execute(select(HallRow).order_by(HallRow.id)).scalars()]
+    halls = [to_engine_hall(h) for h in db.execute(select(HallRow).where(HallRow.open.is_(True)).order_by(HallRow.id)).scalars()]
     return apps, halls
 
 

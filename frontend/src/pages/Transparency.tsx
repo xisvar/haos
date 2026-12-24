@@ -5,13 +5,14 @@ import { RateMatrix } from "../components/RateMatrix";
 import { ErrorNote, Figure, Hash, Loading, useLoad } from "../components/ui";
 
 const DIMS: [string, string][] = [["location", "Where students live"], ["finance", "Financial need"], ["cohort", "Year group"], ["gender", "Gender"], ["faculty", "Faculty"]];
-const BANDS: [string, string][] = [["near", "Lagos, near Akoka"], ["middle", "Lagos, middle distance"], ["far", "Lagos, far from Akoka"], ["outside", "Outside Lagos"]];
-const LEVELS: [string, string][] = [["lower", "Lower need"], ["some", "Some need"], ["high", "High need"]];
+import { BANDS, LEVELS, SHORT_BANDS } from "../bands";
+
+const SOURCE: Record<string, string> = { UNILAG: "UNILAG", contractor: "Facility manager", reported: "News report", estimated: "Estimated" };
 
 export function GridTable({ grid }: { grid: any }) {
   return (
     <div className="table-wrap"><table>
-      <thead><tr><th>Where the student lives during term</th>{LEVELS.map(([k, l]) => <th key={k} className="r">{l}</th>)}</tr></thead>
+      <thead><tr><th>Peak travel time from the term address</th>{LEVELS.map(([k, l]) => <th key={k} className="r">{l}</th>)}</tr></thead>
       <tbody>{BANDS.map(([b, l]) => <tr key={b}><td>{l}</td>{LEVELS.map(([k]) => <td key={k} className="r">{grid.entries[b][k]}</td>)}</tr>)}</tbody>
     </table></div>
   );
@@ -113,11 +114,31 @@ export default function Transparency() {
               </>
             )}
             <div className="panel stack">
-              <h2>Halls</h2>
+              <h2>Akoka halls in the draw</h2>
+              <p className="small muted">Halls, genders and fees are UNILAG's. UNILAG does not publish beds for each hall, so most figures here are estimates that add up to the Vice Chancellor's totals of {int(data.totals.public_undergraduate_beds.F)} beds for women and {int(data.totals.public_undergraduate_beds.M)} for men (January 2026).</p>
               <div className="table-wrap"><table>
-                <thead><tr><th>Hall</th><th>For</th><th className="r">Beds</th><th className="r">Fee a session</th></tr></thead>
-                <tbody>{data.halls.map((h: any) => <tr key={h.id}><td>{h.name}</td><td>{h.gender === "F" ? "Women" : "Men"}, {h.campus === "main" ? "Akoka" : "Idi Araba"}</td><td className="r">{int(h.capacity)}</td><td className="r">{naira(h.price)}</td></tr>)}</tbody>
+                <thead><tr><th>Hall</th><th>For</th><th className="r">Beds</th><th>Bed figure from</th><th className="r">Fee a session</th></tr></thead>
+                <tbody>{data.halls.map((h: any) => (
+                  <tr key={h.id}>
+                    <td>{h.name}{!h.open && <><br /><span className="badge warn">Closed this session</span></>}</td>
+                    <td>{h.gender === "F" ? "Women" : "Men"}</td>
+                    <td className="r">{int(h.capacity)}</td>
+                    <td className="small">{SOURCE[h.capacity_source] ?? h.capacity_source}{h.note && <><br /><span className="muted">{h.note}</span></>}</td>
+                    <td className="r">{naira(h.price)}</td>
+                  </tr>))}</tbody>
               </table></div>
+              <p className="small muted">Outside the draw: {data.not_in_ballot.map((x: any) => `${x.name} (${x.reason.toLowerCase()})`).join("; ")}.</p>
+            </div>
+
+            <div className="panel stack">
+              <h2>Travel times to Akoka</h2>
+              <p className="small muted">{data.travel.note}</p>
+              <div className="table-wrap"><table>
+                <thead><tr><th>Area</th><th>State</th><th className="r">Peak minutes</th><th>Band</th></tr></thead>
+                <tbody>{[...data.travel.areas].sort((a: any, b: any) => a.minutes - b.minutes).map((t: any) => (
+                  <tr key={t.area}><td>{t.area}</td><td>{t.state}</td><td className="r">{t.minutes}</td><td>{SHORT_BANDS[t.band]}</td></tr>))}</tbody>
+              </table></div>
+              <p className="small muted">Any other state counts as outside the daily commute and sits in the top band.</p>
             </div>
           </div>
         )}

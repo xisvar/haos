@@ -1,0 +1,61 @@
+{
+  "about": "Akoka campus data for HAOS. Hall names, genders, fees and the gender totals come from UNILAG statements and news reports (see sources). Most hall capacities are not published; those marked estimated are shared out so each gender adds up to the Vice Chancellor's public undergraduate totals (January 2026). Travel times are placeholders until scripts/travel_times builds a measured table from OpenStreetMap.",
+  "totals": {
+    "public_undergraduate_beds": {"F": 5123, "M": 3088, "source": "VC Folasade Ogunsola, UNILAG Sun interview, 20 January 2026. The figure may include the Idi Araba halls."},
+    "outside_the_ballot": {"private_beds": 1711, "postgraduate_beds": 677, "source": "Same interview"},
+    "undergraduates": {"F": 18573, "M": 16604, "session": "2024/25", "source": "unilag.edu.ng/unilag-statistics"}
+  },
+  "halls": [
+    {"id": "JAJ", "name": "King Jaja Hall", "gender": "M", "capacity": 760, "capacity_source": "contractor", "price": 80000, "open": true, "note": "Capacity from the facility manager's portfolio page, undated"},
+    {"id": "MAR", "name": "Mariere Hall", "gender": "M", "capacity": 496, "capacity_source": "estimated", "price": 80000, "open": true, "note": "UNILAG gives 124 rooms in 4 blocks (April 2024); 4 beds a room assumed"},
+    {"id": "ENJ", "name": "Eni Njoku Hall", "gender": "M", "capacity": 560, "capacity_source": "estimated", "price": 80000, "open": true, "note": ""},
+    {"id": "BIO", "name": "Saburi Biobaku Hall", "gender": "M", "capacity": 752, "capacity_source": "estimated", "price": 80000, "open": true, "note": "Reported to have 8 bed rooms"},
+    {"id": "SOD", "name": "Sodeinde Hall", "gender": "M", "capacity": 520, "capacity_source": "estimated", "price": 250000, "open": true, "note": "Fee announced October 2025, subject to review"},
+    {"id": "MOR", "name": "Moremi Hall", "gender": "F", "capacity": 1000, "capacity_source": "contractor", "price": 80000, "open": true, "note": "Capacity from the facility manager's portfolio page, undated"},
+    {"id": "MOX", "name": "Moremi Hall Extension", "gender": "F", "capacity": 120, "capacity_source": "UNILAG", "price": 500000, "open": true, "note": "Commissioned January 2025"},
+    {"id": "MAK", "name": "Makama Bida Hall", "gender": "F", "capacity": 760, "capacity_source": "estimated", "price": 80000, "open": true, "note": ""},
+    {"id": "TIN", "name": "Madam Tinubu Hall", "gender": "F", "capacity": 700, "capacity_source": "estimated", "price": 80000, "open": true, "note": ""},
+    {"id": "KOF", "name": "Kofo Ademola Hall", "gender": "F", "capacity": 640, "capacity_source": "estimated", "price": 80000, "open": true, "note": ""},
+    {"id": "FAG", "name": "Fagunwa Hall", "gender": "F", "capacity": 652, "capacity_source": "estimated", "price": 80000, "open": true, "note": ""},
+    {"id": "AMI", "name": "Queen Amina Hall", "gender": "F", "capacity": 740, "capacity_source": "estimated", "price": 80000, "open": true, "note": ""},
+    {"id": "HON", "name": "Honours Hall", "gender": "F", "capacity": 511, "capacity_source": "reported", "price": 80000, "open": false, "note": "Closed for renovation in 2025/26 (Vanguard, January 2026)"}
+  ],
+  "not_in_ballot": [
+    {"name": "Femi Gbajabiamila Hall", "reason": "Private rate, 484 beds"},
+    {"name": "El Kanemi Hall 2", "reason": "Private rate"},
+    {"name": "ULWS Hostel", "reason": "Private rate"},
+    {"name": "Henry Carr, Erastus Akingbola and Kwaku Adadevoh Halls", "reason": "Postgraduate"}
+  ],
+  "destination": {"name": "UNILAG main gate, Akoka", "lat": 6.5193, "lon": 3.3963, "note": "Approximate. Fix the gate point from OpenStreetMap before measuring."},
+  "travel_meta": {
+    "kind": "placeholder",
+    "note": "Rough weekday morning peak times by car to the Akoka gate, judged by hand for the demo. They are not measured. scripts/travel_times replaces this table with OSRM times on OpenStreetMap, calibrated to traffic.",
+    "bands_minutes": [30, 60, 90, 120]
+  },
+  "travel_times": [
+    {"area": "Lagos Mainland", "lga": "Lagos Mainland", "state": "Lagos", "minutes": 25, "students_weight": 5},
+    {"area": "Shomolu", "lga": "Shomolu", "state": "Lagos", "minutes": 25, "students_weight": 5},
+    {"area": "Surulere", "lga": "Surulere", "state": "Lagos", "minutes": 45, "students_weight": 5},
+    {"area": "Mushin", "lga": "Mushin", "state": "Lagos", "minutes": 45, "students_weight": 4},
+    {"area": "Kosofe", "lga": "Kosofe", "state": "Lagos", "minutes": 55, "students_weight": 5},
+    {"area": "Lagos Island", "lga": "Lagos Island", "state": "Lagos", "minutes": 55, "students_weight": 3},
+    {"area": "Ikeja", "lga": "Ikeja", "state": "Lagos", "minutes": 65, "students_weight": 4},
+    {"area": "Oshodi Isolo", "lga": "Oshodi Isolo", "state": "Lagos", "minutes": 65, "students_weight": 4},
+    {"area": "Apapa", "lga": "Apapa", "state": "Lagos", "minutes": 75, "students_weight": 2},
+    {"area": "Ajeromi Ifelodun", "lga": "Ajeromi Ifelodun", "state": "Lagos", "minutes": 75, "students_weight": 3},
+    {"area": "Agege", "lga": "Agege", "state": "Lagos", "minutes": 85, "students_weight": 3},
+    {"area": "Eti Osa", "lga": "Eti Osa", "state": "Lagos", "minutes": 95, "students_weight": 4},
+    {"area": "Amuwo Odofin", "lga": "Amuwo Odofin", "state": "Lagos", "minutes": 95, "students_weight": 3},
+    {"area": "Ifako Ijaiye", "lga": "Ifako Ijaiye", "state": "Lagos", "minutes": 100, "students_weight": 3},
+    {"area": "Alimosho", "lga": "Alimosho", "state": "Lagos", "minutes": 115, "students_weight": 5},
+    {"area": "Ojo", "lga": "Ojo", "state": "Lagos", "minutes": 125, "students_weight": 3},
+    {"area": "Ikorodu", "lga": "Ikorodu", "state": "Lagos", "minutes": 135, "students_weight": 4},
+    {"area": "Ibeju Lekki", "lga": "Ibeju Lekki", "state": "Lagos", "minutes": 150, "students_weight": 2},
+    {"area": "Epe", "lga": "Epe", "state": "Lagos", "minutes": 165, "students_weight": 1},
+    {"area": "Badagry", "lga": "Badagry", "state": "Lagos", "minutes": 170, "students_weight": 1},
+    {"area": "Sango Ota", "lga": "Ado Odo Ota", "state": "Ogun", "minutes": 135, "students_weight": 2},
+    {"area": "Mowe, Ibafo, Arepo", "lga": "Obafemi Owode", "state": "Ogun", "minutes": 125, "students_weight": 2},
+    {"area": "Ifo", "lga": "Ifo", "state": "Ogun", "minutes": 140, "students_weight": 1}
+  ],
+  "other_states": ["Ogun, elsewhere", "Oyo", "Osun", "Ondo", "Ekiti", "Kwara", "Edo", "Delta", "Anambra", "Imo", "Enugu", "Abia", "Rivers", "Akwa Ibom", "Kogi", "Benue", "FCT", "Kaduna", "Kano", "Plateau", "Niger", "Bayelsa"]
+}

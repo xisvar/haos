@@ -17,7 +17,7 @@ REASON_LABELS = {
     "resident_in_excluded_hostel": "Already resident in an excluded private hostel on campus",
     "below_academic_threshold": "CGPA below the academic threshold set for this session",
     "no_cgpa_record": "No CGPA on record for a returning student",
-    "no_halls_for_segment": "No halls serve this gender and campus",
+    "no_halls_for_segment": "No open halls serve this gender",
 }
 
 
@@ -53,8 +53,8 @@ def explanation_view(e: dict, halls: dict) -> dict:
     out["location_label"] = LOCATION_LABELS.get(e.get("location_band") or "", None)
     out["finance_label"] = FINANCE_LABELS.get(e.get("finance_level") or "", None)
     if e.get("segment"):
-        g, c = e["segment"].split("/")
-        out["segment_label"] = f"{'Women' if g == 'F' else 'Men'}, {'main campus' if c == 'main' else 'Idi Araba'}"
+        g = e["segment"].split("/")[0]
+        out["segment_label"] = "Women" if g == "F" else "Men"
     if e.get("group"):
         out["group_label"] = GROUP_LABELS[e["group"]]
     return out
@@ -76,7 +76,7 @@ def outcome_aggregates(db: Session, run: RunRow) -> dict:
     status_counts: dict[str, int] = defaultdict(int)
     for st, g, campus, new, final, band, fin, fac in rows:
         status_counts[st] += 1
-        grp = "cmul" if campus == "cmul" else "new" if new else "final" if final else "continuing"
+        grp = "new" if new else "final" if final else "continuing"
         keys = {
             "gender": "Women" if g == "F" else "Men",
             "cohort": GROUP_LABELS[grp],

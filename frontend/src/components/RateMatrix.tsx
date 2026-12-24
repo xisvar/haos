@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { int, pct } from "../api";
 
+const TRAVEL_ORDER = ["Under 30", "30 to 60", "60 to 90", "90 to 120", "Over 120", "Outside Lagos"];
+
 export type Rate = { group: string; applicants: number; allocated: number; squatters?: number; rate: number };
 
 /**
@@ -9,7 +11,9 @@ export type Rate = { group: string; applicants: number; allocated: number; squat
  * hue; the number beside each bar keeps the value readable without colour.
  */
 export function RateMatrix({ columns, rows }: { columns: string[]; rows: Record<string, Rate[]> }) {
-  const groups = Array.from(new Set(Object.values(rows).flatMap((r) => r.map((x) => x.group))));
+  // Travel time groups read best nearest first; anything else keeps the order it came in.
+  const rank = (g: string) => { const i = TRAVEL_ORDER.findIndex((t) => g.startsWith(t)); return i < 0 ? 99 : i; };
+  const groups = Array.from(new Set(Object.values(rows).flatMap((r) => r.map((x) => x.group)))).sort((a, b) => rank(a) - rank(b));
   const max = Math.max(0.01, ...Object.values(rows).flatMap((r) => r.map((x) => x.rate)));
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   return (

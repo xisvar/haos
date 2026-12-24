@@ -34,6 +34,8 @@ function ApplicationForm({ me, onSaved }: { me: any; onSaved: () => void }) {
   const { busy, run, toastNode } = useAction();
   const halls: any[] = me.eligible_halls;
   const name = (id: string) => halls.find((h) => h.id === id);
+  const base = Math.min(...halls.map((h) => h.price));
+  const dear = halls.filter((h) => h.price > base);
   const move = (i: number, d: number) => {
     const p = [...prefs];
     [p[i], p[i + d]] = [p[i + d], p[i]];
@@ -43,6 +45,8 @@ function ApplicationForm({ me, onSaved }: { me: any; onSaved: () => void }) {
     <div className="panel stack">
       <h2>Your application</h2>
       <p className="small muted">Rank the halls you would accept. You can never do better by ranking them in any order other than your true preference: beds are matched in draw order, and each student gets their highest ranked hall that still has space.</p>
+      {dear.length > 0 && <p className="notice">Most halls cost {naira(base)} a session. {dear.map((h) => `${h.name} costs ${naira(h.price)}`).join(" and ")}. Leave out any hall you could not pay for: an offer you cannot take up is lost.</p>}
+      {me.closed_halls?.length > 0 && <p className="small muted">Closed this session: {me.closed_halls.map((h: any) => h.name).join(", ")}.</p>}
       <ol className="list-plain">
         {prefs.map((id, i) => (
           <li key={id} className="spread">
@@ -57,10 +61,10 @@ function ApplicationForm({ me, onSaved }: { me: any; onSaved: () => void }) {
       </ol>
       {halls.filter((h) => !prefs.includes(h.id)).length > 0 && (
         <div className="row">
-          {halls.filter((h) => !prefs.includes(h.id)).map((h) => <button key={h.id} onClick={() => setPrefs([...prefs, h.id])}>Add {h.name}</button>)}
+          {halls.filter((h) => !prefs.includes(h.id)).map((h) => <button key={h.id} onClick={() => setPrefs([...prefs, h.id])}>Add {h.name}{h.price > base ? `, ${naira(h.price)}` : ""}</button>)}
         </div>
       )}
-      <label className="check"><input type="checkbox" checked={any} onChange={(e) => setAny(e.target.checked)} /><span>If none of my halls has space, offer me any hall open to me.</span></label>
+      <label className="check"><input type="checkbox" checked={any} onChange={(e) => setAny(e.target.checked)} /><span>If none of my halls has space, offer me any hall open to me{dear.length > 0 ? `, including ${dear.map((h) => h.name).join(" and ")}` : ""}.</span></label>
       <label className="check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
         <span>I will live in any bed I accept myself. I understand that selling or passing on a bed leads to revocation and the Student Disciplinary Board, that I can release a bed for a partial refund at any time, and that my records listed below are used to decide my result.</span></label>
       <div><button className="primary" disabled={!consent || !!busy} onClick={() => run("save", () => api("/api/student/application", { method: "PUT", role: "student", body: { hall_prefs: prefs, accept_any_hall: any, consent } }), () => { onSaved(); return "Application saved"; })}>Save application</button></div>
@@ -109,8 +113,8 @@ function Explanation({ me }: { me: any }) {
         </li>
         {eligible && (
           <>
-            <li><b>Need.</b> Term address: {o.location_label}. Financial need: {o.finance_label?.replace(" financial need", "").toLowerCase()}{o.welfare ? ", with a welfare case confirmed by the welfare unit" : ""}. Under the frozen policy that gives you <span className="stub">{o.entries}</span> {o.entries === 1 ? "entry" : "entries"} in the draw.</li>
-            <li><b>Draw.</b> One weighted draw put the {int(o.segment_eligible)} eligible applicants in {o.segment_label?.toLowerCase()} in order for {int(o.segment_beds)} beds. More entries give better odds, never a guarantee. You came <span className="stub">{int(o.draw_position)}</span> in that order.</li>
+            <li><b>Need.</b> Travel from your term address: {o.location_label}. Financial need: {o.finance_label?.replace(" financial need", "").toLowerCase()}{o.welfare ? ", with a welfare case confirmed by the welfare unit" : ""}. Under the frozen policy that gives you <span className="stub">{o.entries}</span> {o.entries === 1 ? "entry" : "entries"} in the draw.</li>
+            <li><b>Draw.</b> One weighted draw put the {int(o.segment_eligible)} eligible {o.segment_label?.toLowerCase()} in order for {int(o.segment_beds)} beds. More entries give better odds, never a guarantee. You came <span className="stub">{int(o.draw_position)}</span> in that order.</li>
             <li><b>Result.</b> {o.status === "allocated" ? `You received a bed through the ${o.route_label?.toLowerCase()}.` : o.status === "squatter" ? "You were next in line after the beds ran out, so you received a registered squatter place. When a bed frees up, it goes to the first squatter in line." : "You were not reached for a bed or a squatter place this time."}</li>
           </>
         )}
@@ -133,7 +137,7 @@ function Records({ me, onFiled }: { me: any; onFiled: () => void }) {
       <ul className="list-plain records">
         {me.records.map((r: any) => (
           <li key={r.field}>
-            <span><span className="k">{r.label}</span><br />{String(r.value)}{r.band ? <span className="small muted"> ({r.band})</span> : null}</span>
+            <span><span className="k">{r.label}</span><br />{String(r.value)}{r.band ? <span className="small muted"> ({r.minutes ? `about ${r.minutes} minutes at peak${r.travel_kind === "placeholder" ? ", an estimate until travel times are measured" : ""}; ` : ""}{r.band.toLowerCase().startsWith("outside") ? r.band : `band: ${r.band.toLowerCase()}`})</span> : null}</span>
             <button className="linkish" onClick={() => setField(r.field)}>Report an error</button>
           </li>
         ))}

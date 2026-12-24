@@ -22,8 +22,8 @@ def seed(n: int = 35000, rng_seed: int = 2026) -> None:
     Base.metadata.create_all(engine)
     db = SessionLocal()
     try:
-        halls = synthetic.halls()
-        db.execute(insert(HallRow), [h.canonical() for h in halls])
+        db.execute(insert(HallRow), synthetic.hall_records())
+        halls = synthetic.halls()   # open halls only: a closed hall gets no beds this session
         beds = []
         for h in halls:
             # Four beds a room, ten rooms a floor, five floors a block.
@@ -53,6 +53,8 @@ def seed(n: int = 35000, rng_seed: int = 2026) -> None:
 def has_v3_schema() -> bool:
     insp = inspect(engine)
     if "applicants" not in insp.get_table_names():
+        return False
+    if "capacity_source" not in {c["name"] for c in insp.get_columns("halls")}:
         return False
     return {"location_band", "password_hash"} <= {c["name"] for c in insp.get_columns("applicants")}
 

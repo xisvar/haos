@@ -21,7 +21,7 @@ def login(client, role, subject=None):
 def test_full_session(client, tmp_path):
     A = login(client, "admin")
     assert client.get("/api/admin/overview").status_code == 401
-    assert client.get("/api/admin/overview", headers=A).json()["beds"] == 8000
+    assert client.get("/api/admin/overview", headers=A).json()["beds"] == 7700   # 8,211 public beds less Honours, closed this session
 
     pols = client.get("/api/admin/policies", headers=A).json()
     balanced = next(p for p in pols if p["name"] == "HAOS v3")
@@ -44,7 +44,7 @@ def test_full_session(client, tmp_path):
 
     run = client.post(f"/api/admin/runs/{run['id']}/execute", headers=A).json()
     assert run["status"] == "executed"
-    assert run["manifest"]["allocated"] == 8000
+    assert run["manifest"]["allocated"] == 7700
     assert run["manifest"]["squatters"] > 0
     pub = client.get("/api/public/summary").json()
     assert pub["stage"] == "allocated" and pub["manifest"]["outcome_hash"]
@@ -140,6 +140,9 @@ def test_password_sign_in_and_a_new_test_student(client):
     S = {"Authorization": f"Bearer {client.post('/api/auth/login', json={'role': 'student', 'username': matric, 'password': 'secret1'}).json()['token']}"}
     me = client.get("/api/student/me", headers=S).json()
     assert me["application"]["open"] is True
+    assert "HON" not in {h["id"] for h in me["eligible_halls"]}          # Honours is closed this session
+    assert any(h["name"] == "Honours Hall" for h in me["closed_halls"])
+    assert any(a["name"] == "Ikorodu" and a["band"] == "over120" for a in opts["areas"])
     halls = [h["id"] for h in me["eligible_halls"]][:2]
     assert client.put("/api/student/application", headers=S, json={"hall_prefs": halls, "consent": True}).status_code == 200
     assert any(s["matric"] == matric for s in client.get("/api/auth/demo-identities").json()["students"])

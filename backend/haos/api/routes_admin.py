@@ -31,7 +31,7 @@ def _commit(db: Session):
 def overview(db: Session = Depends(get_db), me: Identity = Depends(admin)):
     run = svc.current_run(db)
     applicants = db.execute(select(func.count()).select_from(ApplicantRow).where(ApplicantRow.applied.is_(True))).scalar()
-    beds = db.execute(select(func.sum(HallRow.capacity))).scalar()
+    beds = db.execute(select(func.sum(HallRow.capacity)).where(HallRow.open.is_(True))).scalar()
     halls = []
     hn = views.hall_names(db)
     status_by_hall = db.execute(select(OfferRow.hall_id, OfferRow.status, func.count()).group_by(OfferRow.hall_id, OfferRow.status)).all()
@@ -39,8 +39,8 @@ def overview(db: Session = Depends(get_db), me: Identity = Depends(admin)):
     for hid, st, n in status_by_hall:
         sb.setdefault(hid, {})[st] = n
     for h in hn.values():
-        halls.append({"id": h.id, "name": h.name, "gender": h.gender, "campus": h.campus, "capacity": h.capacity,
-                      "price": h.price, "offers": sb.get(h.id, {})})
+        halls.append({"id": h.id, "name": h.name, "gender": h.gender, "capacity": h.capacity, "open": h.open,
+                      "capacity_source": h.capacity_source, "price": h.price, "offers": sb.get(h.id, {})})
     return {
         "now": svc.now(db),
         "applicants": applicants,

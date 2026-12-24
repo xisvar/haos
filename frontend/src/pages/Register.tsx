@@ -2,13 +2,9 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, setToken } from "../api";
 import { Loading, useLoad } from "../components/ui";
+import { BANDS, DEFAULT_GRID as GRID } from "../bands";
 
-// The default HAOS v3 grid, used only to preview entries on this form. The frozen policy decides the real number.
-const GRID: Record<string, Record<string, number>> = {
-  near: { lower: 1, some: 1, high: 2 }, middle: { lower: 1, some: 2, high: 3 },
-  far: { lower: 2, some: 3, high: 4 }, outside: { lower: 3, some: 4, high: 5 },
-};
-const BAND_LABELS: Record<string, string> = { near: "near Akoka", middle: "middle distance", far: "far from Akoka", outside: "outside Lagos" };
+const BAND_LABELS: Record<string, string> = Object.fromEntries(BANDS.map(([k, l]) => [k, k === "outside" ? "living outside Lagos and the Ogun border towns" : `${l.toLowerCase()} from Akoka`]));
 
 type Form = { name: string; password: string; gender: string; faculty: string; department: string; level: string; cgpa: string; home: string; finance_level: string; welfare: boolean; rep: boolean };
 const EMPTY: Form = { name: "", password: "", gender: "", faculty: "", department: "", level: "", cgpa: "", home: "", finance_level: "", welfare: false, rep: false };
@@ -27,7 +23,7 @@ export default function Register() {
   const returning = f.level !== "" && f.level !== "100";
   const band = useMemo(() => {
     if (!opts.data || !f.home) return null;
-    return opts.data.lagos_lgas.find((l: any) => l.name === f.home)?.band ?? (opts.data.states.includes(f.home) ? "outside" : null);
+    return opts.data.areas.find((l: any) => l.name === f.home)?.band ?? (opts.data.states.includes(f.home) ? "outside" : null);
   }, [opts.data, f.home]);
   const entries = band && f.finance_level ? (f.welfare ? GRID[band].high + 1 : GRID[band][f.finance_level]) : null;
 
@@ -106,7 +102,7 @@ export default function Register() {
               <label className="field">Faculty
                 <select value={f.faculty} onChange={(e) => set("faculty", e.target.value)}>
                   <option value="">Choose a faculty</option>
-                  {opts.data.faculties.map((x: any) => <option key={x.name} value={x.name}>{x.name}{x.campus === "cmul" ? " (Idi Araba)" : ""}</option>)}
+                  {opts.data.faculties.map((x: any) => <option key={x.name} value={x.name}>{x.name}</option>)}
                 </select>{fieldErr("faculty")}
               </label>
               <label className="field">Department
@@ -131,14 +127,18 @@ export default function Register() {
               <h2>Need</h2>
               <label className="field">Term address
                 <select value={f.home} onChange={(e) => set("home", e.target.value)}>
-                  <option value="">Choose a Lagos LGA or a state</option>
-                  <optgroup label="Lagos LGAs">
-                    {opts.data.lagos_lgas.map((l: any) => <option key={l.name} value={l.name}>{l.name}, {BAND_LABELS[l.band]}</option>)}
+                  <option value="">Choose an area or a state</option>
+                  <optgroup label="Lagos">
+                    {opts.data.areas.filter((l: any) => l.state === "Lagos").map((l: any) => <option key={l.name} value={l.name}>{l.name}, about {l.minutes} min</option>)}
+                  </optgroup>
+                  <optgroup label="Ogun border towns">
+                    {opts.data.areas.filter((l: any) => l.state !== "Lagos").map((l: any) => <option key={l.name} value={l.name}>{l.name}, about {l.minutes} min</option>)}
                   </optgroup>
                   <optgroup label="Other states">
                     {opts.data.states.map((s: string) => <option key={s} value={s}>{s}</option>)}
                   </optgroup>
-                </select>{fieldErr("home")}
+                </select>
+                <span className="small muted">Minutes are weekday morning peak travel to the Akoka gate{opts.data.travel_kind === "placeholder" ? ", estimated by hand until the measured table is built" : ", measured on OpenStreetMap"}.</span>{fieldErr("home")}
               </label>
               <label className="field">Financial need
                 <select value={f.finance_level} onChange={(e) => set("finance_level", e.target.value)}>
@@ -149,7 +149,7 @@ export default function Register() {
               {returning && <label className="check"><input type="checkbox" checked={f.rep} onChange={(e) => set("rep", e.target.checked)} /> <span>Verified student representative<br /><span className="small muted">Competes for the small reps pool first.</span></span></label>}
 
               {entries !== null && (
-                <p className="notice">Under the default HAOS v3 grid this student would hold <span className="stub">{entries}</span> {entries === 1 ? "entry" : "entries"} in the draw{band ? `, living ${BAND_LABELS[band]}` : ""}.</p>
+                <p className="notice">Under the default HAOS v3 grid this student would hold <span className="stub">{entries}</span> {entries === 1 ? "entry" : "entries"} in the draw{band ? `, ${BAND_LABELS[band]}` : ""}.</p>
               )}
               {err && <p className="notice bad" role="alert">{err}</p>}
               <div className="row"><button className="primary" type="submit" disabled={busy}>{busy ? "Creating…" : "Create student and sign in"}</button></div>

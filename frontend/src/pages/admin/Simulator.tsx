@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { api, int, pct } from "../../api";
 import { RateMatrix } from "../../components/RateMatrix";
 import { ErrorNote, Loading, PageHead, useAction, useLoad } from "../../components/ui";
+import { SHORT_BANDS } from "../../bands";
 
 const DIMENSIONS: [string, string][] = [
   ["location", "Where students live"],
@@ -13,13 +14,13 @@ const DIMENSIONS: [string, string][] = [
   ["gender", "Gender"],
   ["faculty", "Faculty"],
 ];
-const BANDS: [string, string][] = [["near", "Near Akoka"], ["middle", "Middle"], ["far", "Far"], ["outside", "Outside Lagos"]];
+const BANDS: [string, string][] = Object.entries(SHORT_BANDS);
 const LEVELS: [string, string][] = [["lower", "Lower"], ["some", "Some"], ["high", "High"]];
 
 function GridEditor({ grid, onChange }: { grid: any; onChange: (band: string, level: string, v: number) => void }) {
   return (
     <div className="stack">
-      <span>Entries in the draw <span className="small muted">(rows: where the student lives; columns: financial need)</span></span>
+      <span>Entries in the draw <span className="small muted">(rows: peak travel time to Akoka; columns: financial need)</span></span>
       <div className="table-wrap"><table>
         <thead><tr><th></th>{LEVELS.map(([k, l]) => <th key={k} className="r">{l}</th>)}</tr></thead>
         <tbody>{BANDS.map(([b, l]) => (

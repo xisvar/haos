@@ -74,13 +74,13 @@ export default function Overview() {
                 const ci = h.offers.checked_in ?? 0;
                 return (
                   <tr key={h.id}>
-                    <td>{h.name}</td>
-                    <td className="small">{h.gender === "F" ? "Women" : "Men"}, {h.campus === "main" ? "Akoka" : "Idi Araba"}</td>
+                    <td>{h.name}{!h.open && <> <span className="badge warn">Closed</span></>}{h.capacity_source === "estimated" && <span className="small muted"> estimated beds</span>}</td>
+                    <td className="small">{h.gender === "F" ? "Women" : "Men"}</td>
                     <td className="r">{int(h.capacity)}</td>
                     <td className="r">{int(h.offers.offered)}</td>
                     <td className="r">{int(h.offers.accepted)}</td>
                     <td className="r">{int(ci)}</td>
-                    <td><div className="rate"><div className="track"><div className="fill" style={{ width: `${(ci / h.capacity) * 100}%`, background: "var(--good)" }} /></div><span className="pct">{pct(ci / h.capacity)}</span></div></td>
+                    <td><div className="rate"><div className="track"><div className="fill" style={{ width: `${(ci / h.capacity) * 100}%`, background: "var(--good)" }} /></div><span className="pct">{h.open ? pct(ci / h.capacity) : "Closed"}</span></div></td>
                   </tr>
                 );
               })}

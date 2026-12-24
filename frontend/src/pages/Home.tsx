@@ -3,15 +3,11 @@ import { Link } from "react-router-dom";
 import { api, int } from "../api";
 import { useLoad } from "../components/ui";
 import { SectionLink, useReveal } from "../components/motion";
+import { BANDS, DEFAULT_GRID, SHORT_BANDS } from "../bands";
 
 // Shades of the one blue for the need grid, picked so every number on them passes WCAG AA.
 const TINT: Record<number, string> = { 1: "#dfe6fa", 2: "#b7c6f3", 3: "#8ea6ec", 4: "#5c80e3", 5: "#1d4ed8" };
-const GRID: [string, number[]][] = [
-  ["Lagos, near Akoka", [1, 1, 2]],
-  ["Lagos, middle distance", [1, 2, 3]],
-  ["Lagos, far from Akoka", [2, 3, 4]],
-  ["Outside Lagos", [3, 4, 5]],
-];
+const GRID: [string, number[]][] = BANDS.map(([k]) => [SHORT_BANDS[k], ["lower", "some", "high"].map((l) => DEFAULT_GRID[k][l])]);
 
 function HostelArt() {
   const win = (x0: number, y0: number, cols: number, rows: number, lit: string[]) => {
@@ -42,16 +38,16 @@ function HostelArt() {
 
 function PhoneResult() {
   return (
-    <div className="lp-phone" role="img" aria-label="Sample student result: a bed offered in Palm Hall, with the reasons for it">
+    <div className="lp-phone" role="img" aria-label="Sample student result: a bed offered in Moremi Hall, with the reasons for it">
       <div className="lp-screen">
         <div className="lp-bar"><span>9:41</span><span>HAOS</span></div>
         <b className="lp-screen-title">Your hostel result</b>
         <span className="badge good" style={{ alignSelf: "flex-start" }}>Bed offered</span>
-        <div className="lp-room"><b>Palm Hall</b><span>Block B, room 204, bed 3</span></div>
+        <div className="lp-room"><b>Moremi Hall</b><span>Block B, room 204, bed 3</span></div>
         <ul className="lp-why">
           <li>You met the academic threshold</li>
-          <li>Far from Akoka with high need: <span className="stub">4</span> entries</li>
-          <li>You came <span className="stub">1,857</span> in the draw for 3,800 beds</li>
+          <li>Over two hours from Akoka with high need: <span className="stub">4</span> entries</li>
+          <li>You came <span className="stub">1,857</span> in the draw for 4,612 beds for women</li>
         </ul>
         <div className="lp-pay">Accept and pay</div>
       </div>
@@ -59,20 +55,24 @@ function PhoneResult() {
   );
 }
 
-function Waffle({ beds, applicants }: { beds: number; applicants: number }) {
+function Waffle({ beds, applicants, who }: { beds: number; applicants: number; who: string }) {
   const lit = Math.round((beds / applicants) * 100);
   return (
-    <div className="lp-waffle" role="img" aria-label={`Of every 100 applicants, about ${lit} get a bed`}>
-      {Array.from({ length: 100 }, (_, i) => <i key={i} className={i < lit ? "on" : ""} style={i < lit ? ({ "--i": i } as React.CSSProperties) : undefined} />)}
-    </div>
+    <figure className="lp-waffle-fig">
+      <div className="lp-waffle" role="img" aria-label={`Of every 100 ${who.toLowerCase()} who apply, about ${lit} get a bed`}>
+        {Array.from({ length: 100 }, (_, i) => <i key={i} className={i < lit ? "on" : ""} style={i < lit ? ({ "--i": i } as React.CSSProperties) : undefined} />)}
+      </div>
+      <figcaption><b>{who}</b> <span className="stub">{lit}</span> in 100<br /><span className="small muted">{int(beds)} beds, {int(applicants)} applicants</span></figcaption>
+    </figure>
   );
 }
 
 function DrawOrder() {
-  // Proportions from the sample session: 80 reps beds, 7,920 general beds, 4,000 squatter places, about 17,000 waiting.
+  // Proportions from the sample session: 7,700 open beds, so 77 reps beds, 7,623 general beds, 3,850 squatter places
+  // and about 16,000 waiting.
   const parts = [
-    { key: "reps", label: "Reps pool", n: 80, note: "1% of beds, drawn among course reps" },
-    { key: "beds", label: "Beds", n: 7920, note: "general beds, filled in draw order" },
+    { key: "reps", label: "Reps pool", n: 77, note: "1% of beds, drawn among course reps" },
+    { key: "beds", label: "Beds", n: 7623, note: "general beds, filled in draw order" },
     { key: "squat", label: "Squatter places", n: 4000, note: "registered, first in line for freed beds" },
     { key: "wait", label: "Waiting list", n: 17000, note: "in draw order, after the squatters" },
   ];
@@ -135,7 +135,7 @@ function Footer({ stage }: { stage?: string }) {
         </nav>
       </div>
       <div className="lp-wrap lp-footer-base small">
-        <span>Runs on synthetic data shaped like a UNILAG session. Hall names, capacities and prices are illustrative.</span>
+        <span>Akoka halls, fees and bed totals from UNILAG and news reports. Most hall capacities are estimates, every student is invented, and travel times are placeholders until they are measured.</span>
         <span>Independent project, not affiliated with any university. Built in Lagos.</span>
       </div>
     </footer>
@@ -144,8 +144,9 @@ function Footer({ stage }: { stage?: string }) {
 
 export default function Home() {
   const { data } = useLoad(() => api("/api/public/summary"));
-  const beds = data?.halls?.reduce((s: number, h: any) => s + h.capacity, 0) ?? 8000;
-  const applicants = data?.applicants ?? 35000;
+  const bg = data?.by_gender ?? { F: { beds: 4612, applicants: 18480 }, M: { beds: 3088, applicants: 16520 } };
+  const beds = bg.F.beds + bg.M.beds;
+  const applicants = bg.F.applicants + bg.M.applicants;
   const per100 = Math.round((beds / applicants) * 100);
   useReveal();
   return (
@@ -174,11 +175,13 @@ export default function Home() {
             <div>
               <h2><span className="stub">{int(beds)}</span> beds for <span className="stub">{int(applicants)}</span> applicants</h2>
               <p>Out of every 100 students who apply, about {per100} get a bed. No allocation method changes that number. What a method decides is which {per100}.</p>
-              <p>Under the ballot that is luck. A student who lives fifteen minutes from Akoka has the same chance as one whose family is in Kano, and beds won by students who do not need them are resold for ₦240,000 to ₦300,000, out of reach of the students who need them most.</p>
+              <p>The odds also differ by gender. UNILAG has 5,123 public undergraduate beds for women and 3,088 for men, so a man is less likely to get a bed than a woman before any rule is applied. HAOS runs a separate draw for each.</p>
+              <p>Under the ballot the rest is luck. A student who lives fifteen minutes from Akoka has the same chance as one whose family is in Kano, and a bed that costs ₦80,000 a session is resold for ₦240,000 to ₦300,000, out of reach of the students who need it most.</p>
             </div>
-            <div>
-              <Waffle beds={beds} applicants={applicants} />
-              <p className="small muted">Each square is one applicant in a hundred. Blue squares get a bed.</p>
+            <div className="lp-waffles">
+              <Waffle beds={bg.F.beds} applicants={bg.F.applicants} who="Women" />
+              <Waffle beds={bg.M.beds} applicants={bg.M.applicants} who="Men" />
+              <p className="small muted">Each square is one applicant in a hundred. Blue squares get a bed. Honours Hall is closed this session, so its 511 beds are not counted.</p>
             </div>
           </div>
         </section>
@@ -188,11 +191,11 @@ export default function Home() {
           <div className="lp-feature lp-feature-wide" data-reveal>
             <div>
               <h3>Need decides who gets a bed</h3>
-              <p>Returning students must meet an academic threshold; new entrants count as meeting it. After that, where a student lives during term and their financial need set how many entries they hold in one draw. A confirmed welfare case adds one more. More entries give better odds, never a guarantee, so nobody is shut out by luck alone and nobody is promised a bed.</p>
+              <p>Returning students must meet an academic threshold; new entrants count as meeting it. After that, the peak travel time from their term address to the Akoka gate and their financial need set how many entries they hold in one draw. A confirmed welfare case adds one more. More entries give better odds, never a guarantee, so nobody is shut out by luck alone and nobody is promised a bed.</p>
               <p className="small muted">The grid is policy, set by Student Affairs each session and published before applications close.</p>
             </div>
-            <div className="lp-grid-visual" role="table" aria-label="Entries in the draw by location and financial need">
-              <div role="row" className="lp-grid-row lp-grid-head"><span role="columnheader">Lives during term</span><span role="columnheader">Lower need</span><span role="columnheader">Some need</span><span role="columnheader">High need</span></div>
+            <div className="lp-grid-visual" role="table" aria-label="Entries in the draw by travel time and financial need">
+              <div role="row" className="lp-grid-row lp-grid-head"><span role="columnheader">Peak travel to Akoka</span><span role="columnheader">Lower need</span><span role="columnheader">Some need</span><span role="columnheader">High need</span></div>
               {GRID.map(([label, cells]) => (
                 <div role="row" className="lp-grid-row" key={label}>
                   <span role="rowheader">{label}</span>
@@ -208,7 +211,7 @@ export default function Home() {
               <p>The student shows a bed tag at the hall desk and the officer checks their face against their ID. Rooms are checked at random through the session. A student who no longer needs a bed can hand it back for a part refund, and every freed bed goes straight to the next student in line.</p>
               <div className="bedtag lp-tag" aria-label="Sample bed tag">
                 <div className="small">Show this at the hall desk</div>
-                <div className="hall">Palm Hall</div>
+                <div className="hall">Moremi Hall</div>
                 <div className="where">Block B, room 204, bed 3</div>
                 <div className="code">KD7Q2M</div>
                 <div className="who"><span>Kemi Adebayo</span><span>990000002</span></div>
@@ -252,9 +255,9 @@ export default function Home() {
               <span>Apply on a phone, see exactly how your result was decided, accept or hand back a bed, and report a wrong record.</span>
               <ol className="lp-explain" aria-label="Sample explanation a student sees">
                 <li><b>Eligibility.</b> You passed every gate, including the academic threshold.</li>
-                <li><b>Need.</b> Term address: Lagos, far from Akoka. Financial need: high. That gives you <span className="stub">4</span> entries.</li>
-                <li><b>Draw.</b> You came <span className="stub">1,857</span> among 13,493 eligible students for 3,800 beds.</li>
-                <li><b>Result.</b> A bed in Jacaranda Hall, your first choice.</li>
+                <li><b>Need.</b> Term address: Ikorodu, about 135 minutes from Akoka at peak. Financial need: high. That gives you <span className="stub">4</span> entries.</li>
+                <li><b>Draw.</b> You came <span className="stub">1,857</span> among 13,493 eligible women for 4,612 beds.</li>
+                <li><b>Result.</b> A bed in Makama Bida Hall, your first choice.</li>
               </ol>
               <span className="lp-go">Student portal</span>
             </Link>
